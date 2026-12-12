@@ -21,6 +21,14 @@ Protocol:
       slice (full catalog) selects the checkpoint. Validation queries are never used.
   --negatives outputs/ltr/negatives_full.json --stop-after-epoch K : trains on all
       20,000 training queries with the same schedule, stopping at the selected epoch K.
+
+Second round (run_ance.sh, docs/ance_round2.md): --negatives outputs/ance/negatives_full.json
+--allow-dense-negatives trains the same recipe from bert-base-uncased, but with negatives mined
+from the hybrid BM25 v2 + 3 z(LTR BERT model B) ranking of the training queries
+(scripts/mine_hybrid_negatives.py). Only our own fine-tuned BERT may have produced them.
+
+After every epoch the full training state is saved to <output-dir>/resume/, so a run that was
+interrupted (e.g. a Colab disconnect) continues from the last finished epoch when restarted.
 """
 
 import os
@@ -95,6 +103,8 @@ def main():
     parser.add_argument("--passage-max-length", type=int, default=256)
     parser.add_argument("--query-prefix", default="", help="Must match encode_dense.py (default: none)")
     parser.add_argument("--passage-prefix", default="", help="Must match encode_dense.py (default: none)")
+    parser.add_argument("--allow-dense-negatives", action="store_true",
+                        help="Accept hybrid negatives mined with our own fine-tuned BERT (second round)")
     args = parser.parse_args()
     set_seeds(42)
     torch.use_deterministic_algorithms(True, warn_only=True)
@@ -114,8 +124,10 @@ def main():
     overlap = set(train_ids) & (set(record["tune_query_ids"]) | set(record["validation_query_ids_excluded"]))
     if overlap:
         raise ValueError("Training queries overlap the tuning or validation queries")
-    if record["first_stage"].get("dense"):
-        raise ValueError("Negatives must come from the BM25-only first stage (re-run scripts/mine_negatives.py)")
+    dense_negatives = bool(record["first_stage"].get("dense"))
+    if dense_negatives and not (args.allow_dense_negatives and record["first_stage"].get("dense_checkpoint_checked")):
+        raise ValueError("Negatives must come from the BM25-only first stage (re-run scripts/mine_negatives.py), "
+                         "or from scripts/mine_hybrid_negatives.py with --allow-dense-negatives")
     negatives = record["negatives"]
 
     eligibility = check_model(args.model, args.revision)
@@ -125,7 +137,8 @@ def main():
         "fine_tuning_data": "course train_gold.json only", "train_gold_sha256": train_sha,
         "catalog_sha256": sha256(args.data_dir / "catalog.json"), "negatives_sha256": sha256(args.negatives),
         "negatives_set": record["set"], "train_queries": len(train_ids),
-        "objective": "listwise softmax cross-entropy (in-batch + BM25 hard negatives)",
+        "objective": "listwise softmax cross-entropy (in-batch + "
+                     + ("hybrid BM25 v2 + LTR BERT" if dense_negatives else "BM25") + " hard negatives)",
         "query_prefix": args.query_prefix, "passage_prefix": args.passage_prefix,
     }
 
@@ -152,7 +165,32 @@ def main():
                            "device": torch.cuda.get_device_name(0)}}
     best = -1.0
     last_epoch = args.stop_after_epoch or args.epochs
-    for epoch in range(1, last_epoch + 1):
+    first_epoch = 1
+    resume_dir = args.output_dir / "resume"
+    if (resume_dir / "state.pt").exists():
+        state = torch.load(resume_dir / "state.pt", map_location=device, weights_only=False)
+        if state["negatives_sha256"] != provenance["negatives_sha256"]:
+            raise ValueError(f"{resume_dir} belongs to a run with different negatives; delete it to start over")
+        model.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        scheduler.load_state_dict(state["scheduler"])
+        scaler.load_state_dict(state["scaler"])
+        torch.set_rng_state(state["torch_rng"].cpu())
+        torch.cuda.set_rng_state_all([s.cpu() for s in state["cuda_rng"]])
+        log, best, first_epoch = state["log"], state["best"], state["epoch"] + 1
+        print(f"Resuming after epoch {state['epoch']} from {resume_dir}", flush=True)
+        del state
+
+    def save_resume(epoch):
+        resume_dir.mkdir(parents=True, exist_ok=True)
+        tmp = resume_dir / "state.tmp"
+        torch.save({"epoch": epoch, "best": best, "log": log, "negatives_sha256": provenance["negatives_sha256"],
+                    "model": model.state_dict(), "optimizer": optimizer.state_dict(),
+                    "scheduler": scheduler.state_dict(), "scaler": scaler.state_dict(),
+                    "torch_rng": torch.get_rng_state(), "cuda_rng": torch.cuda.get_rng_state_all()}, tmp)
+        os.replace(tmp, resume_dir / "state.pt")
+
+    for epoch in range(first_epoch, last_epoch + 1):
         rng = random.Random(42 + epoch)
         order = list(train_ids)
         rng.shuffle(order)
@@ -195,11 +233,15 @@ def main():
                 save(epoch)
         log["epochs"].append(entry)
         (args.output_dir / "train_log.json").write_text(json.dumps(log, indent=2) + "\n", encoding="utf-8")
+        if epoch < last_epoch:
+            save_resume(epoch)
     if not tune:
         log["selected_epoch"] = last_epoch
         save(last_epoch)
     log["completed"] = True
     (args.output_dir / "train_log.json").write_text(json.dumps(log, indent=2) + "\n", encoding="utf-8")
+    if resume_dir.exists():
+        __import__("shutil").rmtree(resume_dir)  # the finished checkpoint is in <output-dir>/checkpoint
     print(f"Saved checkpoint (epoch {log['selected_epoch']}) to {args.output_dir / 'checkpoint'}", flush=True)
 
 

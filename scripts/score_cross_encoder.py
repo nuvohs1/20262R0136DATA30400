@@ -56,10 +56,13 @@ def main():
                           provenance.get("review_budget"))
     query_ids = encoder.queries([records[q] for q in candidates["query_ids"]], candidates.get("review_indices"))
     items = [[position[i] for i in row] for row in candidates["items"]]
-    scores = score_candidates(model, encoder, query_ids, items, device, args.batch_size, candidates["split"])
     out = args.output or args.checkpoint.parent / f"scores_{candidates['split']}.npy"
     out.parent.mkdir(parents=True, exist_ok=True)
+    partial = out.with_name(out.stem + ".partial.npz")  # lets an interrupted run continue
+    scores = score_candidates(model, encoder, query_ids, items, device, args.batch_size, candidates["split"], partial,
+                              key=sha256(args.candidates) + sha256(args.checkpoint / "model.safetensors"))
     np.save(out, scores)
+    partial.unlink(missing_ok=True)
     print(f"Saved {out} {scores.shape}", flush=True)
 
 

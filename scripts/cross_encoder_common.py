@@ -10,6 +10,8 @@ Token IDs are kept as NumPy int32 arrays and pairs are assembled per batch, so m
 candidate pairs never have to be materialized at once.
 """
 
+import os
+from pathlib import Path
 import time
 
 import numpy as np
@@ -84,15 +86,25 @@ class PairEncoder:
 
 
 @torch.inference_mode()
-def score_candidates(model, encoder, query_ids, candidate_items, device, batch_size=256, label="scoring"):
-    """candidate_items: (queries, K) item indices -> (queries, K) float32 cross-encoder scores."""
+def score_candidates(model, encoder, query_ids, candidate_items, device, batch_size=256, label="scoring",
+                     partial=None, key="", save_every=400):
+    """candidate_items: (queries, K) item indices -> (queries, K) float32 cross-encoder scores.
+
+    partial: optional .npz path. Scores are saved there every `save_every` batches, and a later
+    call with the same inputs (same key) resumes after the last saved batch (same batches, same results)."""
     model.eval()
     n_queries, depth = len(candidate_items), len(candidate_items[0])
     pairs = [(q, int(item)) for q in range(n_queries) for item in candidate_items[q]]
     order = sorted(range(len(pairs)), key=lambda i: encoder.length(query_ids[pairs[i][0]], pairs[i][1]))
     scores = np.zeros(len(pairs), dtype=np.float32)
+    first = 0
+    if partial is not None and Path(partial).exists():
+        saved = np.load(partial)
+        if saved["scores"].shape == scores.shape and int(saved["batch_size"]) == batch_size and str(saved["key"]) == key:
+            scores, first = saved["scores"].copy(), int(saved["next"])
+            print(f"  {label}: resuming at pair {first:,}/{len(order):,} from {partial}", flush=True)
     start = time.perf_counter()
-    for b in range(0, len(order), batch_size):
+    for b in range(first, len(order), batch_size):
         idx = order[b:b + batch_size]
         batch = encoder.batch([pairs[i] for i in idx], query_ids, device)
         with torch.autocast(device_type="cuda", dtype=torch.float16):
@@ -101,4 +113,8 @@ def score_candidates(model, encoder, query_ids, candidate_items, device, batch_s
         done = min(b + batch_size, len(order))
         if (b // batch_size) % 500 == 0 or done == len(order):
             print(f"  {label}: {done:,}/{len(order):,} pairs ({time.perf_counter() - start:.0f}s)", flush=True)
+        if partial is not None and (b // batch_size + 1) % save_every == 0 and done < len(order):
+            tmp = Path(str(partial) + ".tmp.npz")
+            np.savez(tmp, scores=scores, next=done, batch_size=batch_size, key=key)
+            os.replace(tmp, partial)
     return scores.reshape(n_queries, depth)
