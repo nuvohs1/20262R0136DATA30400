@@ -1,0 +1,10 @@
+{
+  "method": "exp+ens (w 0.5) minus hub penalty (lam 0.3, artifacts/hub_penalty.json)",
+  "kaggle_public_recall_at_10": 0.77429,
+  "previous_final": {"pair": "exp+ens", "kaggle_public_recall_at_10": 0.77188,
+                     "sha256": "31a1c7f26ecf0baba9f1e18384b7a5ae2bedacb99feaf81783a0c571bb06f500"},
+  "proxy_recall_at_10": {"tuning": {"without": 0.59225, "with": 0.59575},
+                         "validation": {"without": 0.60425, "with": 0.61325}},
+  "test_csv": {"rows": 19858, "candidates_per_row": 10,
+               "sha256": "5ed9a421a163b0825f9690aaa7e68819f1d757f89a0c4b63e4c86336b970a810"}
+}

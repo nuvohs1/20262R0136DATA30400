@@ -7,13 +7,13 @@ Given 5 reviews of a product, find that product among the 50,000 products in the
 | | |
 | --- | --- |
 | Final file | `outputs/final/2024320020_final.csv` |
-| Kaggle public Recall@10 | **0.77188** |
+| Kaggle public Recall@10 | **0.77429** |
 | Trained models | [models_2024320020.zip on Google Drive](https://drive.google.com/file/d/1BM16spl36PTRRuj8Tl8XxWP2iO6fwucc/view?usp=sharing) (1.3 GB) |
 | Only pretrained model used | `google-bert/bert-base-uncased` (revision `86b5e09`) |
 
 ## How to run
 
-`bash run_all.sh quick` rebuilds the submitted file from the trained models. It was verified on the course setup below, where a copy with no earlier outputs produced a file byte-identical to the submission.
+`bash run_all.sh quick` rebuilds the submitted file from the trained models. It was verified on the course setup below, where a copy with no earlier outputs produced a file byte-identical to the submission. (That run was made before the hub penalty was added. The penalty is a CPU step on the same scores, and applied to those scores it gives the new submitted file exactly.)
 
 | | Verified environment |
 | --- | --- |
@@ -64,12 +64,12 @@ The run takes about 2.5 hours on one L4. It does the following:
 3. Encodes the catalog and the test reviews with the fine-tuned BERT.
 4. Builds 50 candidates per test query (BM25 + BERT).
 5. Scores the candidates with the two cross-encoders.
-6. Writes `outputs/final/2024320020_final.csv`, checks its format, and compares it with the submitted file.
+6. Fuses the scores, applies the hub penalty, writes `outputs/final/2024320020_final.csv`, checks its format, and compares it with the submitted file.
 
 A successful run ends with:
 
 ```text
-Matches the submitted file (Kaggle 0.77188).
+Matches the submitted file (Kaggle 0.77429).
 ...
 Done: outputs/final/2024320020_final.csv is identical to the submitted file.
 ```
@@ -99,7 +99,7 @@ Library versions matter. With PyTorch 2.12.1 instead of 2.10.0, the same models 
                cross-encoder B (hard negatives)  ┘
                  │
                  ▼
-              final score = 0.5 × stage 1 + 0.5 × stage 2  ──► top 10
+              final score = 0.5 × stage 1 + 0.5 × stage 2 − hub penalty  ──► top 10
 ```
 
 All scores are z-normalised within each query's 50 candidates before they are combined.
@@ -107,8 +107,9 @@ All scores are z-normalised within each query's 50 candidates before they are co
 - **BM25 v2.** BM25F over title, store, features and description. It folds plurals and learns query-term weights from the training pairs (RSJ weights). A second BM25 index is built over the labelled training reviews. When a query matches a product's training reviews much better than usual, that product gets a bonus (labelled-review expansion).
 - **Bi-encoder.** BERT fine-tuned with a listwise softmax loss on the 20,000 training queries, using BM25 hard negatives.
 - **Cross-encoders.** Each one reads `[CLS] reviews [SEP] product [SEP]` (max 512 tokens) and is trained with a listwise loss. Cross-encoder A uses negatives from BM25; cross-encoder B uses negatives from the stage-1 hybrid.
+- **Hub penalty.** Products that were often ranked in the top 10 of training queries whose answer was another product get a small penalty, 0.3 × log(1 + count). The counts and the weight come from the proxy splits of the training data ([docs/hub_penalty.md](docs/hub_penalty.md)).
 
-**How settings were chosen.** We held out 4,000 of the 20,000 training queries as validation (seed 42). Every setting (α = 3, the epochs, w = 0.5) was chosen on training data only. Each model was trained twice:
+**How settings were chosen.** We held out 4,000 of the 20,000 training queries as validation (seed 42). Every setting (α = 3, the epochs, w = 0.5, the hub-penalty weight 0.3) was chosen on training data only. Each model was trained twice:
 
 - model A on the development queries, where its epoch was chosen;
 - model B on all 20,000 queries, for the same number of epochs.
@@ -128,10 +129,11 @@ Recall@10 on the 4,000 validation queries (full catalog) and on the Kaggle publi
 | BERT fine-tuned with learning to rank (dense) | 0.4568 | 0.56058 |
 | Hybrid: BM25 v2 + fine-tuned BERT | 0.6673 | 0.72333 |
 | + cross-encoder A reranking | 0.7073 | 0.76916 |
-| **+ average of cross-encoders A and B (final)** | –² | **0.77188** |
+| + average of cross-encoders A and B | –² | 0.77188 |
+| **+ hub penalty (final)** | –² | **0.77429** |
 
 ¹ Validation products never have labelled reviews, so the expansion cannot be measured on validation.
-² Chosen on a test-like proxy validation instead (0.6043 vs 0.5995 for cross-encoder A alone); see below.
+² Chosen on a test-like proxy validation instead (cross-encoder A alone 0.5995, average of A and B 0.6043, with the hub penalty 0.6132); see below.
 
 Precision, NDCG and MRR at 1/5/10 for every step are in [docs/evaluation_metrics.md](docs/evaluation_metrics.md).
 

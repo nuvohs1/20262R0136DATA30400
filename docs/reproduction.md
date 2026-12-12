@@ -1,6 +1,6 @@
 # Reproducing the final submission
 
-The final file is `outputs/final/2024320020_final.csv` (Kaggle public Recall@10 0.77188). It is made by one command, `bash run_all.sh`, in one of two modes.
+The final file is `outputs/final/2024320020_final.csv` (Kaggle public Recall@10 0.77429). It is made by one command, `bash run_all.sh`, in one of two modes.
 
 ## Final pipeline
 
@@ -42,13 +42,13 @@ Each checkpoint carries a `provenance.json` that records the base model and revi
 1. Encode the test reviews and the catalog with the LTR model.
 2. Build the stage-1 candidates. α comes from `artifacts/experiments/ltr_bert.json`.
 3. Score the candidates with both cross-encoders.
-4. Fuse the scores with w from `artifacts/experiments/memory_proxy.json`.
+4. Fuse the scores with w from `artifacts/experiments/memory_proxy.json` and subtract the hub penalty from `artifacts/hub_penalty.json` (`docs/hub_penalty.md`; CPU only).
 
 `scripts/make_final.py` compares the result with the SHA-256 of the submitted file. In quick mode a mismatch is an error (`FAILED: ...`, exit code 1). A successful run ends with `Done: outputs/final/2024320020_final.csv is identical to the submitted file.`
 
 **Model link:** [models_2024320020.zip](https://drive.google.com/file/d/1BM16spl36PTRRuj8Tl8XxWP2iO6fwucc/view?usp=sharing) (Google Drive, anyone with the link can view). Archive SHA-256: `d5322179e97b4db89cd4def4ee65964f1e952fa07f6358bcb3844776c08c93ab`.
 
-**Checked run.** On 2026-11-27 the quick mode was run in an empty copy of the repository on the course AWS SageMaker notebook (NVIDIA L4, Python 3.10.20, NumPy 2.2.6). It verified all 16 files of the pack and wrote a file with the reference SHA-256 below, byte-identical to the submitted file.
+**Checked run.** On 2026-11-27 the quick mode was run in an empty copy of the repository on the course AWS SageMaker notebook (NVIDIA L4, Python 3.10.20, NumPy 2.2.6). It verified all 16 files of the pack and wrote a file with the reference SHA-256 below, byte-identical to the submitted file. The hub penalty was added afterwards (2026-12-12). It is a CPU step on the same stage-1 and cross-encoder scores: the saved test scores that give the 0.77188 file give the new reference SHA-256 below when the penalty is applied, and without the penalty they still give the old one.
 
 **Effect of library versions.** On 2026-11-28 a fresh clone was run on the same L4, but by accident with a different Python (3.10.22) and torch 2.12.1+cu130. The embeddings differed by at most 5e-4, a few stage-1 candidates changed, and the final file was not identical: 19,849 of 19,858 rows have the same top-10 set, 19,809 the same order, and 19,856 the same top 1. Recall@10 can therefore differ by at most 9 / 19,858 ≈ 0.0005. torch is now pinned to 2.10.0 in `requirements.txt` for this reason.
 
@@ -67,7 +67,8 @@ Run full mode in a fresh clone. A folder where quick mode has run holds the down
 3. Choose α on the tuning slice.
 4. Train both cross-encoders (A and B for each).
 5. Run the proxy split, which chooses w on the proxy tuning slice.
-6. Write the final file.
+6. Build the hub penalty from the proxy splits (lam on the proxy tuning slice).
+7. Write the final file.
 
 All seeds are 42, and finished steps are skipped on a re-run. Expect about 11–13 hours on one NVIDIA L4.
 
@@ -89,7 +90,7 @@ The first command checks:
 
 The second command counts the rows whose top 10 has the same order, the same set, and the same top 1.
 
-**Reference SHA-256 of the submitted file:** `31a1c7f26ecf0baba9f1e18384b7a5ae2bedacb99feaf81783a0c571bb06f500`.
+**Reference SHA-256 of the submitted file:** `5ed9a421a163b0825f9690aaa7e68819f1d757f89a0c4b63e4c86336b970a810` (exp + ens + hub penalty, Kaggle 0.77429). The earlier final file without the penalty (Kaggle 0.77188) has `31a1c7f26ecf0baba9f1e18384b7a5ae2bedacb99feaf81783a0c571bb06f500`.
 
 ## What is not in the repository
 

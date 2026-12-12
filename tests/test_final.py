@@ -31,6 +31,17 @@ class FinalTest(unittest.TestCase):
         hardneg = -1000 * np.arange(12, dtype=float)[None]  # exact opposite -> z-scores cancel
         self.assertEqual(ensemble_ranking(items, first, rerank, hardneg, 1.0)[0], items[0][:10])
 
+    def test_hub_penalty_demotes_frequent_wrong_products(self):
+        items = [[f"P{i}" for i in range(12)]]
+        first = [list(range(12, 0, -1))]  # P0 first
+        a = np.zeros((1, 12))
+        no_hub = {"lam": 0.0, "scale": 4000, "n_queries": 4000, "counts": {"P0": 50}}
+        self.assertEqual(ensemble_ranking(items, first, a, a, 0.0, no_hub), ensemble_ranking(items, first, a, a, 0.0))
+        hub = {**no_hub, "lam": 1.0}
+        ranked = ensemble_ranking(items, first, a, a, 0.0, hub)[0]
+        self.assertNotEqual(ranked[0], "P0")
+        self.assertEqual(len(set(ranked)), 10)
+
 
 class CompareTest(unittest.TestCase):
     def test_compare_counts(self):

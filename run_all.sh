@@ -3,7 +3,7 @@
 #
 #   quick : download the three verified model-B checkpoints (scripts/fetch_models.py), then run
 #           test inference only: test embeddings, stage-1 candidates, two cross-encoder scores,
-#           final file. Settings (alpha, w) come from the committed records in artifacts/.
+#           final file. Settings (alpha, w, hub penalty) come from the committed records in artifacts/.
 #           GPU needed for encoding/scoring (about 2.5 hours on one NVIDIA L4).
 #   full  : retrain everything from bert-base-uncased (LTR model A/B, both cross-encoders A/B),
 #           re-select every setting on the tuning slice / proxy tuning slice, final file.
@@ -69,6 +69,7 @@ case "$MODE" in
         --checkpoint outputs/$model/ce-full/checkpoint --candidates outputs/rerank/candidates_test.json
     done
     SELECTION=artifacts/experiments/memory_proxy.json
+    HUB=artifacts/hub_penalty.json
     MATCH=--require-match
     ;;
   full)
@@ -83,14 +84,16 @@ case "$MODE" in
     bash run_rerank.sh "$STUDENT_ID" "$WORKERS"               # candidates + cross-encoder (BM25 negatives)
     bash run_hardneg.sh "$STUDENT_ID" "$WORKERS"              # cross-encoder (hybrid negatives)
     bash run_memory.sh "$STUDENT_ID" "$WORKERS"               # proxy tuning slice: w for exp+ens
+    "$PYTHON_BIN" scripts/build_hub_penalty.py --output outputs/hub_penalty.json   # lam on the proxy tuning slice
     SELECTION=outputs/memory/submission/metrics.json
+    HUB=outputs/hub_penalty.json
     ;;
   *)
     echo "Usage: bash run_all.sh [quick|full] [STUDENT_ID] [WORKERS]"; exit 2 ;;
 esac
 
 echo "== Final file =="
-"$PYTHON_BIN" scripts/make_final.py --student-id "$STUDENT_ID" --selection "$SELECTION" ${MATCH:-}
+"$PYTHON_BIN" scripts/make_final.py --student-id "$STUDENT_ID" --selection "$SELECTION" --hub-penalty "$HUB" ${MATCH:-}
 "$PYTHON_BIN" scripts/validate_submission.py "outputs/final/${STUDENT_ID}_final.csv"
 if [ "$MODE" = quick ]; then
   echo "Done: outputs/final/${STUDENT_ID}_final.csv is identical to the submitted file."

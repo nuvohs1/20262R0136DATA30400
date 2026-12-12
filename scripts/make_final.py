@@ -5,11 +5,17 @@ Final pipeline (docs/final_selection.md):
            (scripts/make_candidates.py -> outputs/rerank/candidates_test.json)
   stage 2: two BERT cross-encoders (model B), trained with BM25 negatives (rerank) and with
            hybrid negatives (hardneg), averaged as (z(rerank) + z(hardneg)) / 2 per query
-  fusion : (1 - w) * z(stage 1) + w * z(stage 2)
+  fusion : (1 - w) * z(stage 1) + w * z(stage 2) - lam * log(1 + hub count)
 
 w was chosen on the proxy tuning slice (training data only, scripts/run_memory_eval.py, pair
 "exp+ens"). A full run reads it from outputs/memory/submission/metrics.json; the quick run reads
-the committed record artifacts/experiments/memory_proxy.json. No setting is read from test data.
+the committed record artifacts/experiments/memory_proxy.json. The hub penalty (lam and the
+per-product counts of wrong top-10 appearances on the proxy splits) comes from
+scripts/build_hub_penalty.py: artifacts/hub_penalty.json in quick mode, outputs/hub_penalty.json
+in full mode. No setting is read from test data.
+
+Submitted files: with --hub-penalty, the final file (Kaggle 0.77429, artifacts/experiments/
+final_hub.json); without it, the earlier exp+ens file (Kaggle 0.77188).
 """
 
 import argparse
@@ -27,9 +33,15 @@ from review_retrieval.rerank import rerank_positions, row_zscore
 PAIR = "exp+ens"
 
 
-def ensemble_ranking(items, first_stage_scores, rerank_scores, hardneg_scores, weight):
+def ensemble_ranking(items, first_stage_scores, rerank_scores, hardneg_scores, weight, hub=None):
     stage2 = (row_zscore(rerank_scores) + row_zscore(hardneg_scores)) / 2
-    order = rerank_positions(np.asarray(first_stage_scores), stage2, weight)
+    if hub is None:
+        order = rerank_positions(np.asarray(first_stage_scores), stage2, weight)
+    else:  # optional hub penalty (scripts/build_hub_penalty.py), estimated from training queries only
+        counts, scale = hub["counts"], hub["scale"] / hub["n_queries"]
+        x = np.array([[counts.get(it, 0) for it in row] for row in items], dtype=np.float64)
+        final = (1.0 - weight) * row_zscore(first_stage_scores) + weight * row_zscore(stage2)
+        order = np.argsort(-(final - hub["lam"] * np.log1p(x * scale)), axis=1, kind="stable")[:, :10]
     return [[row[p] for p in pos] for row, pos in zip(items, order)]
 
 
@@ -45,6 +57,8 @@ def main():
                         help="Committed record with the SHA-256 of the submitted file")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "outputs/final")
     parser.add_argument("--student-id", default="2024320020")
+    parser.add_argument("--hub-penalty", type=Path,
+                        help="Optional hub-penalty record (artifacts/hub_penalty.json); omitted = the submitted 0.77188 file")
     parser.add_argument("--require-match", action="store_true",
                         help="Exit with an error if the file differs from the submitted one (quick mode)")
     args = parser.parse_args()
@@ -61,21 +75,29 @@ def main():
     weight = float(read_json(args.selection)["proxy_tuning"][PAIR]["selected_weight"])
 
     catalog_ids = sorted(p["item_id"] for p in read_json(args.data_dir / "catalog.json"))
-    lists = ensemble_ranking(cands["items"], cands["first_stage_scores"], rerank, hardneg, weight)
+    hub = read_json(args.hub_penalty) if args.hub_penalty else None
+    lists = ensemble_ranking(cands["items"], cands["first_stage_scores"], rerank, hardneg, weight, hub)
     path = args.output_dir / f"{args.student_id}_final.csv"
     check = write_submission(path, cands["query_ids"], lists, catalog_ids)
-    reference = read_json(args.reference)["test_csv"][PAIR]["sha256"] if args.reference.exists() else None
+    if hub:
+        record = read_json(ROOT / "artifacts/experiments/final_hub.json")
+        reference, kaggle = record["test_csv"]["sha256"], record["kaggle_public_recall_at_10"]
+    else:
+        reference = read_json(args.reference)["test_csv"][PAIR]["sha256"] if args.reference.exists() else None
+        kaggle = 0.77188
     same = check["sha256"] == reference
     write_json(args.output_dir / "metrics.json", {
-        "method": "BM25 v2 + review expansion + 3*z(LTR BERT) top 50 -> mean of two BERT cross-encoders, fused with w",
+        "method": "BM25 v2 + review expansion + 3*z(LTR BERT) top 50 -> mean of two BERT cross-encoders, fused with w"
+                  + (", minus the hub penalty" if hub else ""),
         "pair": PAIR, "weight": weight, "weight_source": str(args.selection.relative_to(ROOT) if args.selection.is_relative_to(ROOT) else args.selection),
+        "hub_penalty_lam": hub["lam"] if hub else None,
         "first_stage": cands["first_stage"], "test_csv": check,
         "reference_sha256": reference, "matches_submitted_file": same,
         "environment": {"python": platform.python_version(), "numpy": np.__version__},
     })
     print(f"Final file: {path} ({check})", flush=True)
     if reference:
-        print("Matches the submitted file (Kaggle 0.77188)." if same else
+        print(f"Matches the submitted file (Kaggle {kaggle})." if same else
               "SHA-256 differs from the submitted file. GPU kernels can reorder near-tied scores; "
               "the row differences are listed by scripts/compare_submissions.py.", flush=True)
     if args.require_match and not same:
