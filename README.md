@@ -91,4 +91,4 @@ Extending the hybrid ranking recovered 244 of 505 missed products on 4,000 tunin
 
 The final models fine-tune [bert-base-uncased at revision 86b5e09](docs/model_eligibility.md) on the supplied labelled queries. Development used 12,000 queries for fitting, 4,000 for tuning and 4,000 for validation. Final training used all 20,000. We examined predicted IDs to assess possible train/test product overlap. The true overlap is unknown. A separate [self-training experiment](docs/pseudo_labeling.md) used unlabelled test reviews and scored 0.76936. We chose the highest public score among the submitted variants. [Selection record](docs/final_selection.md)
 
-The [Overleaf source](report/main.tex) and [bibliography](report/references.bib) contain the current report. Upload both files to one project and compile `main.tex` with pdfLaTeX and BibTeX. The older PDF in the repository predates the 100-candidate run.
+To compile the report in Overleaf, upload [main.tex](report/main.tex) and [references.bib](report/references.bib) to the same project and use pdfLaTeX and BibTeX.
