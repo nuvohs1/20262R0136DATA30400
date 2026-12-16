@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 try:
     import numpy as np
-    from make_final import ensemble_ranking
+    from make_final import ensemble_ranking, row_fingerprint, row_match, zscore_on
 except ImportError:  # NumPy unavailable
     np = None
 from compare_submissions import compare
@@ -41,6 +41,25 @@ class FinalTest(unittest.TestCase):
         ranked = ensemble_ranking(items, first, a, a, 0.0, hub)[0]
         self.assertNotEqual(ranked[0], "P0")
         self.assertEqual(len(set(ranked)), 10)
+
+    def test_zscore_depth_keeps_the_first_candidates_unchanged(self):
+        rng = np.random.default_rng(0)
+        first, ce = rng.normal(size=(3, 50)), rng.normal(size=(3, 50))
+        items = [[f"P{i}" for i in range(100)] for _ in range(3)]
+        low = np.full((3, 50), -50.0)
+        base = ensemble_ranking([r[:50] for r in items], first, ce, ce, 0.5)
+        deep = ensemble_ranking(items, np.hstack([first, low]), np.hstack([ce, low]), np.hstack([ce, low]), 0.5, zscore_depth=50)
+        self.assertEqual(base, deep)  # added candidates the models reject change nothing
+        np.testing.assert_allclose(zscore_on(first, 50), zscore_on(first))
+
+    def test_row_match_counts_identical_rows(self):
+        import tempfile
+        lists = [["A", "B"], ["C", "D"], ["E", "F"], ["G", "H"]]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rows.txt"
+            path.write_text("".join(f"Q{i} {row_fingerprint(r)}\n" for i, r in enumerate(lists)), encoding="utf-8")
+            self.assertEqual(row_match(["Q0", "Q1", "Q2", "Q3"], lists, path), 1.0)
+            self.assertEqual(row_match(["Q0", "Q1", "Q2", "Q3"], lists[:3] + [["H", "G"]], path), 0.75)
 
 
 class CompareTest(unittest.TestCase):

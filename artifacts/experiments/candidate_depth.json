@@ -1,0 +1,88 @@
+{
+  "first_stage": {
+    "bm25": "v2 metadata only",
+    "dense": "bert-ltr-dev2",
+    "alpha": 3.0
+  },
+  "dense_provenance": {
+    "base_model": "google-bert/bert-base-uncased",
+    "base_revision": "86b5e0934494bd15c9632b12f734a8a67f723594",
+    "fine_tuning_data": "course train_gold.json only",
+    "train_gold_sha256": "8802f520f524f430ab796fc15ab14bb6acc6f6d0c414573faf5258798df4c80c",
+    "catalog_sha256": "8862de3da0ad211eae04beff4dfeecabbc4ba68a346e014b63670bb9362f440d",
+    "negatives_sha256": "997b73fe08cc06748f653070c2afb977fbae4124136dfc7ca49b9f27bcfe8181",
+    "negatives_set": "dev",
+    "train_queries": 12000,
+    "objective": "listwise softmax cross-entropy (in-batch + BM25 hard negatives)",
+    "query_prefix": "",
+    "passage_prefix": "",
+    "epoch": 3
+  },
+  "train_gold_sha256": "8802f520f524f430ab796fc15ab14bb6acc6f6d0c414573faf5258798df4c80c",
+  "tuning_slice": {
+    "queries": 4000,
+    "hybrid_recall": {
+      "10": 0.65225,
+      "20": 0.755,
+      "30": 0.81325,
+      "50": 0.87375,
+      "60": 0.8955,
+      "70": 0.91,
+      "80": 0.91875,
+      "90": 0.9235,
+      "100": 0.93475
+    },
+    "mixed_100_recall": 0.918,
+    "bm25_recall": {
+      "50": 0.79225,
+      "100": 0.87175
+    },
+    "dense_recall": {
+      "50": 0.7275,
+      "100": 0.83975
+    },
+    "missed_by_hybrid_50": 505,
+    "recovered_by_hybrid_100": 244,
+    "recovered_by_mixed_100": 177,
+    "hybrid_rank_51_100_histogram": {
+      "51-60": 87,
+      "61-70": 58,
+      "71-80": 35,
+      "81-90": 19,
+      "91-100": 45
+    }
+  },
+  "validation": {
+    "queries": 4000,
+    "hybrid_recall": {
+      "10": 0.6725,
+      "20": 0.76725,
+      "30": 0.82125,
+      "50": 0.87875,
+      "60": 0.899,
+      "70": 0.91225,
+      "80": 0.92125,
+      "90": 0.9295,
+      "100": 0.93475
+    },
+    "mixed_100_recall": 0.922,
+    "bm25_recall": {
+      "50": 0.79775,
+      "100": 0.873
+    },
+    "dense_recall": {
+      "50": 0.73725,
+      "100": 0.8445
+    },
+    "missed_by_hybrid_50": 485,
+    "recovered_by_hybrid_100": 224,
+    "recovered_by_mixed_100": 173,
+    "hybrid_rank_51_100_histogram": {
+      "51-60": 81,
+      "61-70": 53,
+      "71-80": 36,
+      "81-90": 33,
+      "91-100": 21
+    }
+  }
+}

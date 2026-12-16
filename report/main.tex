@@ -21,7 +21,7 @@
 
 
 \begin{abstract}
-Five reviews can identify a product even when their vocabulary differs from its catalog title. We study this problem on a catalog of 50,000 products. A field-weighted lexical retriever and a fine-tuned BERT bi-encoder first select 50 candidates. Two cross-encoders then read the reviews alongside each candidate and refine the ranking. Public Kaggle Recall@10 rises from 0.38120 for baseline BM25 to 0.72333 for hybrid retrieval, 0.77188 after reranking and 0.77429 after penalising products that training queries often rank highly by mistake. The choice of reranker depended on how we evaluated it. Training on hybrid negatives improved ordinary validation recall but lowered the public score. A second validation split, where some products had labelled reviews available for retrieval, reproduced this reversal. Its shorter queries also favoured a third reranker whose gains did not carry over to Kaggle.
+A review may describe how a product fits into a room more precisely than it describes the product itself. We investigate how to rank 50,000 catalog entries given five such reviews. Our first stage combines field-weighted BM25 with a BERT bi-encoder trained on review--product pairs. Two cross-encoders rerank the shortlist, with a penalty for items that frequently appear in unrelated queries' top ten. The final system reaches 0.77520 public Recall@10 on Kaggle. Doubling the shortlist from 50 to 100 recovered 244 of 505 missing answers on the tuning set, yet improved public Recall@10 by just 0.00091. We examine this gap through the ranks of recovered products and cases where an apparently specific clue points to the wrong item.
 \end{abstract}
 
 \maketitle
@@ -31,9 +31,9 @@ Five reviews can identify a product even when their vocabulary differs from its 
 
 Each query in this task consists of five customer reviews of one product. A system must rank the full catalog of 50,000 products, each described by a title, a store name, a feature list and a description, and return ten distinct product IDs. A query is counted as correct when the reviewed product is among the ten. The training set contains 20,000 queries with their correct product and a four-level category path (500 leaf categories), and the test set contains 19,858 queries.
 
-The task differs from standard ad hoc retrieval in two respects. Reviews describe how a product was used rather than what it is, so a large share of query words (for example opinions about delivery or quality) carries no information about the product. In addition, the catalog contains many products of the same type, and some listings differ only in size or colour. A useful system therefore has to find the few informative review terms and also compare a query with closely related candidates.
+A model number or a brand can be decisive when it occurs in both texts. Other matches require more context. For example, the title of one brewer in the catalog consists of a model code and the word \emph{Brewer}. Its description contains a term repeated throughout the corresponding reviews, \emph{coffee}. Conversely, a reference to a TV stand can describe the surroundings of a fireplace or a feature of the product itself. These examples illustrate two questions. How much can we recover by changing which products reach the reranker? When does reading the reviews and metadata together change the decision?
 
-We address these two problems with a retrieve-then-rerank design~\cite{nogueira2019passage}. BM25, dense retrieval and fine-tuning with learning to rank form the first stage, and BERT cross-encoders form the second.
+We use a retrieve-then-rerank design~\cite{nogueira2019passage}. Candidate recall measures whether the first stage gives the reranker a chance to find the answer. Recall@10 measures whether the system uses that chance.
 
 %% ------------------------------------------------------------------
 \section{Model and Prediction Method}
@@ -48,7 +48,7 @@ We address these two problems with a retrieve-then-rerank design~\cite{nogueira2
  \node[wide] (input) at (0,0) {Five reviews of one product \quad $\vert$ \quad 50,000 catalog entries};
  \node[box,fill=blue!5] (lex) at (-2.7,-1.35) {\textbf{Lexical retrieval}\\BM25F over four metadata fields\\+ labelled-review bonus};
  \node[box,fill=blue!5] (dense) at (2.7,-1.35) {\textbf{Dense retrieval}\\Fine-tuned BERT compares each\\review with the product passage};
- \node[wide] (hybrid) at (0,-2.8) {\textbf{Keep the top 50} by lexical score $+\,3z_C(\mathrm{dense})$};
+ \node[wide] (hybrid) at (0,-2.8) {\textbf{Keep the top 100} by lexical score $+\,3z_C(\mathrm{dense})$};
  \node[box,fill=orange!7] (a) at (-2.7,-4.05) {\textbf{Cross-encoder A}\\Trained with BM25 negatives};
  \node[box,fill=orange!7] (b) at (2.7,-4.05) {\textbf{Cross-encoder B}\\Trained with hybrid negatives};
  \node[wide] (mix) at (0,-5.3) {Average the standardised A and B scores, combine the average with the\\first-stage score at equal weights and subtract the hub penalty.};
@@ -61,18 +61,23 @@ We address these two problems with a retrieve-then-rerank design~\cite{nogueira2
 \end{tikzpicture}
 \caption{From five reviews to ten product IDs. The lexical branch uses product metadata and an index of labelled training reviews. Both cross-encoders read the query and each shortlisted product. The first-stage scores also enter the final ranking.}
 \label{fig:framework}
-\Description{Two-stage pipeline: BM25 v2 and a BERT bi-encoder produce a hybrid list of 50 candidates, which two cross-encoders rerank; their mean score is fused with the stage-1 score to give ten product IDs.}
+\Description{Two-stage pipeline: BM25 v2 and a BERT bi-encoder produce a hybrid list of 100 candidates, which two cross-encoders rerank; their mean score is fused with the stage-1 score to give ten product IDs.}
 \end{figure}
 
 Figure~\ref{fig:framework} follows one query through the system. Let $z_C$ standardise scores across the catalog for this query. For product $i$, the first-stage score is
 \[
   s_1(i)=z_C(m_i)+b_i+3z_C(d_i),
 \]
-where $m_i$ is the BM25F metadata score, $b_i$ is the labelled-review bonus defined below, and $d_i$ is the mean similarity to the five reviews. The bonus is added after metadata normalisation. The 50 products with the largest $s_1$ advance to reranking.
+Here $m_i$ is the BM25F metadata score, $b_i$ is a bonus for a strong match to labelled reviews, and $d_i$ is the mean of five review--product cosine similarities. We keep the first 50 products and append the next 50 distinct products in the hybrid ranking.
 
-The second stage reranks these candidates with two BERT cross-encoders. Each one reads the five reviews and the metadata of one candidate in a single input and outputs a relevance score. Their scores are standardised within the 50 candidates and averaged. The final score is $0.5\,z(s_{1}) + 0.5\,z(\bar{s}_{\text{CE}}) - \lambda\log(1+c_i)$, where $s_1$ is the first-stage score and $\bar{s}_{\text{CE}}$ is the mean of the two standardised cross-encoder scores. The last term is a hub penalty. Some generic products enter the top ten of many queries whose answer is a different product; $c_i$ counts such wrong appearances of product $i$ on labelled training queries, per 4,000 queries, and $\lambda=0.3$. The ten highest-scoring products form the prediction.
+Each cross-encoder reads the five reviews together with one candidate's metadata. Let $z_{50}$ use the mean and standard deviation of the first 50 candidates for that query and apply them to all 100. For logits $A_i$ and $B_i$, we compute
+\[
+ e_i=\tfrac12\big[z_{50}(A_i)+z_{50}(B_i)\big],\qquad
+ s(i)=0.5z_{50}(s_1(i))+0.5z_{50}(e_i)-0.3\log(1+c_i).
+\]
+Here $c_i$ counts incorrect top-ten appearances per 4,000 labelled proxy queries. This penalty reduces the score of products that repeatedly look relevant to unrelated queries. Keeping the original normalisation lets new candidates compete without changing the relative order of the first 50. We return the ten distinct IDs with the largest $s(i)$.
 
-\paragraph{Why keep both stages?} On held-out queries, Recall@10 was 0.5783 for BM25 v2, 0.4568 for fine-tuned BERT and 0.6673 for their combination. At depth 50 the hybrid retrieved the correct product for 87.9\% of queries. This leaves room to improve the ordering at a manageable cost: 19,858 test queries require 992,900 pair scores per cross-encoder, about one hour on an NVIDIA L4. The first-stage score remains informative within this shortlist. On ordinary validation, cross-encoder A scored 0.6380 alone and 0.7073 when combined with the first stage.
+\paragraph{Why retain the retrieval score?} On ordinary validation the hybrid retrieved 66.73\% of answers in the first ten. Ranking its top 50 by cross-encoder A alone reduced this to 63.80\%. Combining the scores raised it to 70.73\%. The lexical branch also has access to labelled reviews that neither cross-encoder sees at inference.
 
 %% ------------------------------------------------------------------
 \section{Training Process}
@@ -115,11 +120,11 @@ Time per epoch (L4) & 13.6 / 22.7 min & about 33 / 55 min (development / full) \
 \subsection{Training strategies}
 \paragraph{Hard negatives.} We mine the BM25 list without review expansion so a training query cannot retrieve itself from the labelled-review index. The bi-encoder and cross-encoder A draw negatives from the top 30 incorrect BM25 matches. Cross-encoder B draws from the hybrid retriever's top incorrect matches instead. This changes the examples seen during training while keeping the scoring architecture fixed. A comparison of A and B therefore tests whether training on candidates closer to those seen at inference improves the final ranking.
 
-\paragraph{Data augmentation.} A third cross-encoder (C) tests two changes to the input. First, the five reviews share a budget of 320 tokens instead of 64 tokens each, so short reviews leave room to longer ones. This raises the share of review text that is kept from about 51\% to 57\%. Second, during training the reviews are shuffled and, in half of the draws, only three or four of them are kept. Model C also mixes four hybrid and three BM25 negatives in each group.
+\paragraph{Data augmentation.} A third cross-encoder (C) tests two changes to the input. First, the five reviews share a budget of 320 tokens instead of 64 tokens each, so short reviews leave room for longer ones. This raises the share of review text that is kept from about 51\% to 57\%. Second, during training the reviews are shuffled and, in half of the draws, only three or four of them are kept. Model C also mixes four hybrid and three BM25 negatives in each group.
 
-\paragraph{Self-training.} We also tried self-training with pseudo-labels. Test queries whose top prediction had a large score margin were labelled with that prediction. The margin threshold was chosen to give 0.9 precision on the labelled tuning slice. The cross-encoder was then retrained on the labelled and pseudo-labelled queries. The selected margin was 1.65. It yielded 537 pseudo-labels on tuning (90.1\% correct) and 542 on validation (91.5\% correct). Applying it to the unlabelled test reviews added 2,762 queries to full-data training. The public gain over A was 0.00020, and ordinary validation recall was unchanged (0.7073 versus 0.7075). Because this variant trains on test reviews, we excluded it from the final system.
+\paragraph{Self-training.} We used the gap between the two highest fused scores as a confidence measure. A threshold of 1.65 yielded 90.1\% precision on the tuning split. We retrained A with 2,762 additional pseudo-labelled test queries. Its public gain was 0.00020, and validation improved by one hit in 4,000. The final ensemble uses the original supervised checkpoints.
 
-\paragraph{Fitting and selection.} The ordinary validation set contains 4,000 held-out products. From the other 16,000 queries, we reserve 4,000 for tuning and train development checkpoints on 12,000. The tuning queries determine the stopping epoch and fusion weights. The hub counts come from the final ranking of the 8,000 proxy queries described in Section~\ref{sec:proxy}, scored by the development checkpoints; a query's correct product never counts against it. We chose $\lambda$ on the proxy tuning queries using counts from the proxy validation queries, so that no query is both counted and scored. For test inference we train fresh checkpoints on all 20,000 labelled queries, retaining the selected epoch. In this report, A and B distinguish the two sources of cross-encoder negatives. Each has its own development and full-data checkpoint.
+\paragraph{Fitting and selection.} We split the 20,000 labelled queries by product into 12,000 for fitting, 4,000 for tuning and 4,000 for validation. We chose stopping epochs on the tuning split and retrained on all 20,000 queries for test inference. To tune the hub penalty we counted wrong top-ten appearances on proxy validation and scored proxy tuning queries. For evaluation we reversed those roles. At test time we pooled the counts from both splits and divided by two to keep the scale fixed. Correct appearances never contributed to the penalty.
 
 %% ------------------------------------------------------------------
 \section{Experimental Results}
@@ -129,7 +134,7 @@ Time per epoch (L4) & 13.6 / 22.7 min & about 33 / 55 min (development / full) \
 Table~\ref{tab:main} reports public Kaggle Recall@10 for the submitted variants shown below together with Recall@10 on the 4,000 validation queries. All methods rank the full catalog.
 
 \begin{table}[htbp]
-\caption{Results. Kaggle: public leaderboard Recall@10. Validation: 4,000 held-out training queries, full catalog. CE denotes a cross-encoder applied to the hybrid top 50 and fused with the stage-1 score.}
+\caption{Public Kaggle and ordinary validation Recall@10. Each reranking row uses 50 hybrid candidates except the last, which uses 100. CE denotes a cross-encoder.}
 \label{tab:main}
 \centering\small
 \begin{tabular}{@{}llcc@{}}
@@ -144,7 +149,7 @@ Table~\ref{tab:main} reports public Kaggle Recall@10 for the submitted variants 
  & BERT bi-encoder, fine-tuned with listwise LTR & 0.56058 & 0.4568 \\
  & Hybrid: BM25 v2 + 3 $\cdot$ LTR bi-encoder (stage 1) & 0.72333 & 0.6673 \\
 \midrule
-\multirow{9}{*}{Reranking} & + CE A (BM25 negatives) & 0.76916 & 0.7073 \\
+\multirow{10}{*}{Reranking} & + CE A (BM25 negatives) & 0.76916 & 0.7073 \\
  & + CE A, self-trained with pseudo-labels$^{b}$ & 0.76936 & 0.7075 \\
  & + CE B (hybrid negatives) & 0.75929 & 0.7145 \\
  & + CE C (augmented input) & 0.76906 & 0.7147 \\
@@ -152,19 +157,20 @@ Table~\ref{tab:main} reports public Kaggle Recall@10 for the submitted variants 
  & + mean of CE A and B with the same bonus & 0.76795 & n/a$^{a}$ \\
  & + mean of CE A, B and C & 0.77127 & n/a$^{c}$ \\
  & + mean of CE A and B & 0.77188 & n/a$^{c}$ \\
- & \textbf{+ mean of CE A and B, hub penalty (final, best)} & \textbf{0.77429} & n/a$^{c}$ \\
+ & + mean of CE A and B, hub penalty & 0.77429 & n/a$^{c}$ \\
+ & \textbf{+ the same with 100 candidates (final, best)} & \textbf{0.77520} & n/a$^{c}$ \\
 \bottomrule
 \end{tabular}
 
 \smallskip
 \raggedright\scriptsize $^{a}$The ordinary split provides no labelled reviews for the correct product (Section~\ref{sec:proxy}). On test, the hybrid and all reranking rows use the expanded BM25.
 $^{b}$Uses test reviews for training; excluded from the final system.
-$^{c}$The averaged rerankers were compared and weighted on the proxy split only, because ordinary validation had already misjudged CE B; their proxy results are in Table~\ref{tab:proxy}.\par
+$^{c}$See Table~\ref{tab:proxy} for 50-candidate proxy results. Only candidate recall was measured locally at depth 100.\par
 \end{table}
 
-Moving from baseline BM25 to BM25 v2 gained 19.4 percentage points on Kaggle. That comparison includes field weighting, plural folding and supervised term weighting together. Adding labelled-review expansion to v2 gained another 3.2 points. The largest change for the dense retriever came from supervision: its public score rose from 0.02306 to 0.56058. Combining dense and lexical retrieval reached 0.72333. Reranker A added 4.58 points, averaging A and B added a further 0.27 points, and the hub penalty another 0.24 points.
+BM25 v2 gained 19.4 percentage points over baseline BM25 on Kaggle. Indexing labelled reviews added 3.2 points. Fine-tuning raised dense retrieval from 0.02306 to 0.56058, still below expanded BM25. Combining them reached 0.72333. The largest subsequent gain came from reranker A, which added 4.58 points.
 
-Three experiments help explain the final design. A category classifier reached 79.5\% top-five accuracy over 500 categories, but the best fusion weight for its score was zero. Approximate dense search scored 3.2\% of the catalog and was six times faster in the IVF experiment, at the cost of lowering dense validation recall from 0.4567 to 0.4400. A learned fusion of reranker scores also scored below the plain three-model average in five-fold cross-validation on the proxy tuning set (0.6028 versus 0.6040).
+A second round of bi-encoder training used negatives mined by the hybrid retriever. With the same rerankers and hub penalty at depth 50, the public score fell from 0.77429 to 0.76815. We kept the original bi-encoder. The category classifier also contributed little: despite 79.5\% top-five category accuracy, its best fusion weight was zero. Approximate dense search was six times faster but lowered validation Recall@10 from 0.4567 to 0.4400.
 
 \subsection{What changed during tuning?}
 Two comparisons help separate the contributions grouped together in Table~\ref{tab:main}. On a 2,000-query lexical tuning slice, changing the BM25 parameters and giving the title more weight raised Recall@10 from 38.15\% to 46.90\%. With that configuration held fixed, replacing the extra IDF weighting with supervised term weights raised it to 51.35\%. On the larger 4,000-query tuning slice, plural folding improved the tuned configuration from 53.67\% to 55.80\%. These within-slice comparisons explain why the lexical branch retained both field and term weights. The two slices contain different queries, so their scores cannot be read as one continuous ablation.
@@ -206,29 +212,29 @@ CE B & 0.5853 & 0.5965 & 0.6040 & 0.5890 & 0.75929 \\
 Mean of CE A and B & 0.5923 & 0.6043 & 0.6125 & 0.5960 & 0.77188 \\
 CE C & 0.6003 & 0.6115 & 0.6155 & 0.6075 & 0.76906 \\
 Mean of CE A, B and C & 0.6040 & 0.6133 & 0.6220 & 0.6045 & 0.77127 \\
-\textbf{Mean of CE A and B, hub penalty (final)} & 0.5958 & 0.6132 & 0.6260 & 0.6005 & \textbf{0.77429} \\
+A + B with penalty & 0.5958 & 0.6133 & 0.6260 & 0.6005 & 0.77429 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-For B, the proxy-tuned fusion weight was 0.5. The Kaggle submission in Table~\ref{tab:proxy} used 0.6, which yields 0.5955 on proxy validation. A outperforms B there under either setting. The proxy tuning rule also favoured adding a dense labelled-review bonus to the two-model ensemble (0.6068 versus 0.5923). The ordering reversed on proxy validation (0.6010 versus 0.6043) and Kaggle (0.76795 versus 0.77188). We therefore kept the lexical review index as the only source of labelled-review evidence. The three-model average achieved the best proxy validation score (0.6133), yet fell slightly below the two-model average on Kaggle. Short proxy queries resemble the three- and four-review subsets used to train C, a possible reason its proxy gains transferred poorly. We retained the two-model average, which had the highest public Recall@10 among these variants and whose fusion weight of 0.5 had been set on labelled tuning queries. Adding the hub penalty to it raised proxy validation to 0.6132, with gains in both halves, and public recall to 0.77429. This combination is the final system.
+The B-only submission used a fusion weight of 0.6 (proxy Recall@10 of 0.5955). Retuning it to 0.5 gave the 0.5965 shown in Table~\ref{tab:proxy}. A ranked higher under either setting. The three-model average led on the proxy but fell below A and B together on Kaggle. One possible reason is that the shorter proxy inputs resemble the subsets used to train C. The hub penalty improved the two-model average in both proxy groups, raising overall recall from 2,417 to 2,453 hits. At the same depth its public score rose from 0.77188 to 0.77429.
 
 %% ------------------------------------------------------------------
 \section{Case Study and Discussion}
 \label{sec:cases}
 
-We can check the identity of the correct product on the 4,000 proxy-validation queries. We use development checkpoints and the same fusion and hub penalty as the final pipeline, with hub counts from the proxy tuning queries. Reranking brought 310 correct products into the top ten and pushed 101 out, for a net gain of 209 hits. The final list contains the correct product for 2,453 queries (61.33\%). The cases below use the three reviews retained by the proxy.
+We analysed the 50-candidate system on 4,000 proxy-validation queries. Each query uses three reviews and the hub counts come from the separate proxy tuning split. Reranking with the penalty recovered 310 answers and lost 101, a net gain of 209 hits. We had saved development scores for these 50 candidates, which allowed us to inspect individual decisions.
 
 \paragraph{A match outside the title (TR05706).} Ronco lists the product as \emph{CT1000WHGEN Brewer}. Across the three query reviews, the word \emph{coffee} occurs eleven times. It never appears in the title, but occurs eight times in the description. The brewer ranked 40th in the hybrid shortlist. Both cross-encoders put it first, and the fused ranking retained it there. The description offers a plausible explanation: it connects the reviews to an otherwise uninformative model number, while BM25F gives the description one tenth of the title's field weight.
 
 \paragraph{The right sheet set in the wrong size (TR09847).} The correct listing is a Pinzon 400-thread-count Egyptian cotton sheet set in California King. The top prediction after reranking is the Full size of the same set in the same colour. The correct size drops from rank 24 to 35. None of the three query reviews contains \emph{king}, \emph{California}, \emph{queen} or \emph{full}. The shared material and thread count identify the product line, but the available size evidence gives little basis for choosing between the listings.
 
-\paragraph{When reranking loses a hit (TR08412).} The correct item is a Tangkula recessed electric fireplace. Its first-stage rank of 3 falls to 13 after fusion. The query contains three mentions of \emph{TV} and two of \emph{stand}, with no occurrence of \emph{recessed} or \emph{wall}. These words describe where the buyers placed the fireplace, and they match a competing fireplace built into a TV stand more closely than the correct listing. Cross-encoders A and B rank the correct product 48th and 38th. Since both rerankers make the same mistake, averaging their scores cannot correct it, and only the first-stage term keeps the product at rank 13.
+\paragraph{A misleading clue (TR08412).} The correct item, a Tangkula recessed electric fireplace, fell from rank 3 to 13. The three reviews mention \emph{TV} three times and \emph{stand} twice. Neither \emph{recessed} nor \emph{wall} occurs. Both cross-encoders favoured a fireplace built into a TV stand, placing the correct item 48th and 38th. A clue about the setting matched a competing listing so closely that both models made the same error.
 
-\paragraph{Where the shortlist fails.} Of the 1,547 proxy misses, 788 lack the correct product anywhere in the 50 candidates. The other 759 contain it but rank it below ten. These groups call for different changes: a larger candidate pool could help the first group, whereas reordering the existing pool could already help the second. Doubling shortlist depth would also roughly double the number of cross-encoder pairs. Candidate coverage and scoring cost therefore need to be measured together.
+\paragraph{Where the shortlist fails.} Of the 1,547 misses, 759 had the correct product in the shortlist but below rank ten. The other 788 were already lost at retrieval. These cases prompted us to test whether a deeper shortlist justified the extra scoring cost.
 
 \begin{table}[htbp]
-\caption{How often the final system placed the correct product in the final ten, grouped by its original rank on the 4,000 proxy-validation queries.}
+\caption{Top-ten hits after reranking and the hub penalty, by initial rank on the 50-candidate proxy validation set.}
 \label{tab:movement}
 \centering
 \begin{tabular}{@{}lrrr@{}}
@@ -250,21 +256,24 @@ All queries & 4,000 & 2,453 & 61.3 \\
 
 Table~\ref{tab:movement} locates the largest gains near the cutoff. Of the 310 products recovered, 213 originally ranked between 11 and 20. Farther down the shortlist, the system still recovered 45 of the 299 products at ranks 31--50, including the brewer in TR05706. All 1,022 first-ranked correct products stayed in the final ten. Most losses instead came from ranks 6--10, where 81 products dropped below the cutoff. A comparison of aggregate recall alone hides both movements.
 
-Recall also depends on how much the reviews say. Grouped into quartiles of query length, proxy Recall@10 rises from 52.5\% for the shortest queries to 73.3\% for the longest. By top-level category it ranges from 42.4\% for Furniture and 48.5\% for Storage \& Organization to 64.9\% for Kitchen \& Dining and 65.3\% for Home D\'ecor. Furniture and storage products often differ mainly in dimensions, finish or colour, which reviews rarely state, as in the sheet-set case above.
+\subsection{Was it worth doubling the shortlist?}
+We repeated the retrieval experiment with a newly trained development bi-encoder and five reviews per query. On the tuning split, extending the hybrid ranking recovered 244 of the 505 missed products. Alternating between BM25-only and dense-only lists recovered 177. The hybrid gain of 6.1 percentage points exceeded our four-point threshold for doubling the scoring budget. On validation the corresponding counts were 224 and 173 out of 485 misses.
 
-\paragraph{Limitations.} The cross-encoders read at most 64 tokens of each review, which keeps only about half of the review text, and they cannot use labelled reviews, so part of the system's accuracy depends on the first stage. About half of the remaining errors occur before reranking, when the correct product is missing from the 50 candidates. The proxy validation is useful for comparing rerankers, but its three-review queries make it biased toward models trained on shorter inputs. Finally, the final file was chosen by public leaderboard score among variants whose settings were already fixed. Its public margin over the same system without the hub penalty (0.24 points) agrees in direction with proxy validation (0.9 points) but may be smaller on the private split.
+At depth 100 each cross-encoder scored 1,985,800 test pairs. Added candidates entered the top ten for 2,260 of 19,858 queries and reached first place in 45. Public Recall@10 rose by 0.00091. A changed list can still have the same hit status, and the tuning coverage gain measures only the opportunity to recover a product. Without test labels we cannot count gains and losses separately for those 2,260 queries.
+
+\paragraph{Limitations.} We could measure candidate coverage at depth 100, but no longer had the development cross-encoders to evaluate the deeper ranking locally. The proxy also shortens each query to three reviews. We used the public leaderboard to choose among fixed submissions, so the small advantage of the deeper ranking may differ on the private split.
 
 %% ------------------------------------------------------------------
 \section{Reproducibility and Use of Data}
-The system uses only the supplied catalog, training queries and test queries; no external data, web crawling or LLM API was used, and review text was processed only on our own machines. Every model is trained on \texttt{train\_gold.json}, and every weight and stopping epoch is selected on labelled training queries. Test data entered development in three recorded ways. The self-trained variant used pseudo-labelled test reviews and is excluded from the final system. The overlap estimate in Section~\ref{sec:proxy} was computed from our own test predictions without labels and motivated the labelled-review expansion, whose settings were fixed on tuning queries. Finally, the submitted file was selected by public score among the fixed variants in Table~\ref{tab:main}, all of which are reported.
+The final checkpoints use only the supplied labelled queries for fine-tuning. All three start from \texttt{google-bert/bert-base-uncased} at revision \texttt{86b5e09}. We used seed 42 for the main split and seeded Python, NumPy and PyTorch. The separate self-training experiment used unlabelled test reviews. We also examined predicted product IDs to assess possible overlap with training products.
 
-All final neural checkpoints start from \texttt{google-bert/bert-base-uncased} (revision \texttt{86b5e09}) and are fine-tuned on the supplied labelled queries. Python, NumPy and PyTorch seeds are fixed for the final pipeline. The command \texttt{bash run\_all.sh quick} verifies the three released checkpoints and regenerates the CSV. On a SageMaker L4 with the recorded package versions, the generated file matched the submitted SHA-256 byte for byte. That check preceded the hub penalty, which is a CPU step on the same scores; applied to them, it reproduces the final file exactly. With a different PyTorch version, nine of the 19,858 rows differed in their top-ten set. This is why the repository records the environment as well as the model weights.
+The command \texttt{bash run\_all.sh quick} downloads three checkpoints and checks their SHA-256 hashes. The original 50 candidates were scored on an NVIDIA L4 and the additional 50 on a Tesla T4. Combining the saved scores reproduces the submitted CSV exactly. A new GPU run can reorder close scores, so the script reports the file hash and, if it differs, the fraction of rows matching all ten IDs in order.
 
 %% ------------------------------------------------------------------
 \section{Conclusion}
-The largest gain after hybrid retrieval came from letting a cross-encoder read each shortlisted product alongside the reviews. A second reranker trained on different negatives raised public Recall@10 from 0.76916 to 0.77188, and penalising products that training queries often rank highly by mistake raised it to 0.77429. The case studies also locate a limit to this approach: roughly half the proxy misses were already outside the shortlist. For these queries, improving candidate coverage would give the rerankers a chance to use evidence they currently never see.
+The final system achieved 0.77520 public Recall@10. The most useful change after hybrid retrieval was to combine the first-stage score with a joint reading of the reviews and product text. Doubling the shortlist helped less. Even among the original candidates, the rerankers recovered about half the products at ranks 11--20 but only 15\% of those at ranks 31--50. Improving how the system recognises relevant products far down the ranking remains an open problem.
 
-\clearpage
+
 \bibliographystyle{ACM-Reference-Format}
 \bibliography{references}
 

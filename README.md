@@ -7,13 +7,13 @@ Given 5 reviews of a product, find that product among the 50,000 products in the
 | | |
 | --- | --- |
 | Final file | `outputs/final/2024320020_final.csv` |
-| Kaggle public Recall@10 | **0.77429** |
+| Kaggle public Recall@10 | **0.77520** |
 | Trained models | [models_2024320020.zip on Google Drive](https://drive.google.com/file/d/1BM16spl36PTRRuj8Tl8XxWP2iO6fwucc/view?usp=sharing) (1.3 GB) |
 | Only pretrained model used | `google-bert/bert-base-uncased` (revision `86b5e09`) |
 
 ## How to run
 
-`bash run_all.sh quick` rebuilds the submitted file from the trained models. It was verified on the course setup below, where a copy with no earlier outputs produced a file byte-identical to the submission. (That run was made before the hub penalty was added. The penalty is a CPU step on the same scores, and applied to those scores it gives the new submitted file exactly.)
+`bash run_all.sh quick` rebuilds the submitted file from the trained models. It was verified on the course setup below, where a copy with no earlier outputs produced a file byte-identical to the submission at that time. Two steps were added later: the hub penalty (a CPU step on the same scores, which gives its submitted file exactly) and 50 more candidates per query, whose scores were computed on a Colab T4. On the L4 the first 50 candidates are byte-identical; for the added ones another GPU can reorder near-tied scores in a few rows, so the check accepts the file when at least 99.5% of its rows are identical to the submission (see "A successful run" below).
 
 | | Verified environment |
 | --- | --- |
@@ -57,24 +57,24 @@ os.environ["PYTHON_BIN"] = sys.executable
 !bash run_all.sh quick 2>&1 | tee quick_run.log
 ```
 
-The run takes about 2.5 hours on one L4. It does the following:
+The run takes about 4.5 hours on one L4. It does the following:
 
 1. Checks the data files and runs the unit tests.
 2. Downloads the trained models (1.3 GB) from the Google Drive link above and checks the SHA-256 of every file.
 3. Encodes the catalog and the test reviews with the fine-tuned BERT.
-4. Builds 50 candidates per test query (BM25 + BERT).
+4. Builds 50 candidates per test query (BM25 + BERT), then adds the next 50 of the same ranking.
 5. Scores the candidates with the two cross-encoders.
 6. Fuses the scores, applies the hub penalty, writes `outputs/final/2024320020_final.csv`, checks its format, and compares it with the submitted file.
 
 A successful run ends with:
 
 ```text
-Matches the submitted file (Kaggle 0.77429).
+Matches the submitted file (Kaggle 0.7752).
 ...
-Done: outputs/final/2024320020_final.csv is identical to the submitted file.
+Done: outputs/final/2024320020_final.csv reproduces the submitted file (see the lines above).
 ```
 
-If the file differs from the submission, the script stops with `FAILED: ...` and prints the PyTorch version it used.
+or, if a few rows differ because of the GPU, `Rows identical to the submitted file: 99.9…%` before the last line. Measured on the same candidates, T4 and L4 cross-encoder scores differ by 0.001 on average (0.008 at the 99th percentile); with differences of that size about 99.9% of the rows stay identical. If fewer than 99.5% of the rows are identical, the script stops with `FAILED: ...` and prints the PyTorch version it used.
 
 Library versions matter. With PyTorch 2.12.1 instead of 2.10.0, the same models gave tiny numerical differences. The resulting file kept the same top-10 set in 19,849 of 19,858 rows and the same top 1 in all but 2 rows, so Recall@10 can move by at most 0.0005. Only the pinned versions give a byte-identical file.
 
@@ -90,7 +90,7 @@ Library versions matter. With PyTorch 2.12.1 instead of 2.10.0, the same models 
 ## Method
 
 ```text
-5 reviews ──► Stage 1: candidate retrieval (top 50 of 50,000)
+5 reviews ──► Stage 1: candidate retrieval (top 100 of 50,000)
                BM25 v2  +  3 × fine-tuned BERT bi-encoder
                  │
                  ▼
@@ -102,11 +102,12 @@ Library versions matter. With PyTorch 2.12.1 instead of 2.10.0, the same models 
               final score = 0.5 × stage 1 + 0.5 × stage 2 − hub penalty  ──► top 10
 ```
 
-All scores are z-normalised within each query's 50 candidates before they are combined.
+All scores are z-normalised within each query before they are combined; the mean and standard deviation come from the first 50 candidates, so adding candidates 51–100 does not change how the first 50 are compared.
 
 - **BM25 v2.** BM25F over title, store, features and description. It folds plurals and learns query-term weights from the training pairs (RSJ weights). A second BM25 index is built over the labelled training reviews. When a query matches a product's training reviews much better than usual, that product gets a bonus (labelled-review expansion).
 - **Bi-encoder.** BERT fine-tuned with a listwise softmax loss on the 20,000 training queries, using BM25 hard negatives.
 - **Cross-encoders.** Each one reads `[CLS] reviews [SEP] product [SEP]` (max 512 tokens) and is trained with a listwise loss. Cross-encoder A uses negatives from BM25; cross-encoder B uses negatives from the stage-1 hybrid.
+- **100 candidates.** On the training tuning slice, the hybrid top 100 contains the answer for 93.5% of queries against 87.4% for the top 50 ([docs/candidate_depth.md](docs/candidate_depth.md)). The 50 added candidates are scored by the same cross-encoders.
 - **Hub penalty.** Products that were often ranked in the top 10 of training queries whose answer was another product get a small penalty, 0.3 × log(1 + count). The counts and the weight come from the proxy splits of the training data ([docs/hub_penalty.md](docs/hub_penalty.md)).
 
 **How settings were chosen.** We held out 4,000 of the 20,000 training queries as validation (seed 42). Every setting (α = 3, the epochs, w = 0.5, the hub-penalty weight 0.3) was chosen on training data only. Each model was trained twice:
@@ -130,10 +131,12 @@ Recall@10 on the 4,000 validation queries (full catalog) and on the Kaggle publi
 | Hybrid: BM25 v2 + fine-tuned BERT | 0.6673 | 0.72333 |
 | + cross-encoder A reranking | 0.7073 | 0.76916 |
 | + average of cross-encoders A and B | –² | 0.77188 |
-| **+ hub penalty (final)** | –² | **0.77429** |
+| + hub penalty | –² | 0.77429 |
+| **+ 100 candidates instead of 50 (final)** | –³ | **0.77520** |
 
 ¹ Validation products never have labelled reviews, so the expansion cannot be measured on validation.
 ² Chosen on a test-like proxy validation instead (cross-encoder A alone 0.5995, average of A and B 0.6043, with the hub penalty 0.6132); see below.
+³ The depth was chosen on candidate recall of the tuning slice (+6.1 points). The development cross-encoders were no longer available, so the reranked effect was judged by the Kaggle score.
 
 Precision, NDCG and MRR at 1/5/10 for every step are in [docs/evaluation_metrics.md](docs/evaluation_metrics.md).
 

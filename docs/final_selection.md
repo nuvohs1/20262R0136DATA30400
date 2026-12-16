@@ -7,7 +7,7 @@
 | Training data of the final models | `train_gold.json` only. Model A uses 12,000 development queries; model B, used for test, uses all 20,000 queries. |
 | Settings | α = 3 and every epoch were chosen on the tuning slice. The fusion weight w = 0.5 and the hub-penalty weight lam = 0.3 were chosen on the proxy tuning slice. |
 | Candidate files | Local validation was used up to the single cross-encoder (step 4b). After that, validation stopped tracking Kaggle, because validation products never have labelled reviews. Candidates were then compared on the proxy validation (`docs/memory_proxy.md`). |
-| Final pick | Among a few files fixed before submission, the one with the highest public Kaggle score: `exp + ens` with the hub penalty, 0.77429 (`docs/hub_penalty.md`). It is also the top proxy-validation entry (0.6132). Before the hub penalty, `exp + ens` (0.77188) had been picked the same way, although `exp + ens3` led on proxy validation. |
+| Final pick | Among a few files fixed before submission, the one with the highest public Kaggle score: `exp + ens` with the hub penalty on 100 candidates, 0.77520 (`docs/candidate_depth.md`). Before it, `exp + ens` with the hub penalty on 50 candidates, 0.77429 (`docs/hub_penalty.md`). It is also the top proxy-validation entry (0.6132). Before the hub penalty, `exp + ens` (0.77188) had been picked the same way, although `exp + ens3` led on proxy validation. |
 
 Every Kaggle score is recorded below, including the lower ones. No setting was fitted to test inputs or to Kaggle scores.
 
@@ -26,7 +26,7 @@ From `python scripts/evaluate_rankings.py` (`artifacts/experiments/ranking_metri
 
 ## Decision
 
-**Final file: hybrid first stage + the average of the two cross-encoders (`exp + ens`, w 0.5) minus the hub penalty (lam 0.3), Kaggle 0.77429.** It is written by `scripts/make_final.py --hub-penalty artifacts/hub_penalty.json` to `outputs/final/2024320020_final.csv` (`bash run_all.sh`, `docs/reproduction.md`). The previous final file, `exp + ens` without the penalty (Kaggle 0.77188), is still produced by `make_final.py` without `--hub-penalty`.
+**Final file: hybrid first stage with 100 candidates + the average of the two cross-encoders (`exp + ens`, w 0.5) minus the hub penalty (lam 0.3), Kaggle 0.77520.** The depth of 100 was chosen on candidate recall of the tuning slice (`docs/candidate_depth.md`); with 50 candidates the same pipeline gave 0.77429. It is written by `scripts/make_final.py --hub-penalty artifacts/hub_penalty.json --zscore-depth 50` on the candidates of `scripts/extend_candidates.py` to `outputs/final/2024320020_final.csv` (`bash run_all.sh`, `docs/reproduction.md`). The previous final file, `exp + ens` without the penalty (Kaggle 0.77188), is still produced by `make_final.py` without `--hub-penalty`.
 
 | Candidate | Proxy tuning R@10 | Proxy validation R@10 | Kaggle |
 | --- | --- | --- | --- |
@@ -36,9 +36,11 @@ From `python scripts/evaluate_rankings.py` (`artifacts/experiments/ranking_metri
 | mem + ens (proxy-rule pick) | **0.6068** | 0.6010 | 0.76795 |
 | exp + aug (augmented cross-encoder) | 0.6003 | 0.6115 | 0.76906 |
 | exp + ens3 (three cross-encoders) | 0.6040 | 0.6133 | 0.77127 |
-| **exp + ens + hub penalty (final)** | 0.5958² | **0.6132**² | **0.77429** |
+| exp + ens + hub penalty | 0.5958² | 0.6132² | 0.77429 |
+| **exp + ens + hub penalty, 100 candidates (final)** | n/a³ | n/a³ | **0.77520** |
 
 ² Hub counts from the other proxy split (`docs/hub_penalty.md`).
+³ The development cross-encoders were not available for the deeper candidates; the depth was chosen on candidate recall of the tuning slice (`docs/candidate_depth.md`).
 
 How the choice was made, stated plainly:
 
@@ -49,7 +51,7 @@ How the choice was made, stated plainly:
 
 ## Kaggle final submissions
 
-exp + ens + hub penalty (0.77429) as the final file; exp + ens (0.77188) as the second selection if two are allowed.
+exp + ens + hub penalty with 100 candidates (0.77520) as the final file; the same with 50 candidates (0.77429) as the second selection if two are allowed.
 
 ## Format check
 
@@ -61,7 +63,8 @@ exp + ens + hub penalty (0.77429) as the final file; exp + ens (0.77188) as the 
 | `outputs/rerank/submission/2024320020_final.csv` (step 4b) | 19,858 | yes | `e16dacbeaf32059ad97f410fde33672f582a9c00e4935d06799fcc6296b37380` |
 | `outputs/memory/submission/2024320020_final.csv` (mem + ens, Kaggle 0.76795) | 19,858 | yes | `f949a1d4b9c7eca950a77c303c4fe0a69c938b1d2df73e794f7f57d1ab35dcf9` |
 | `outputs/memory/submission/exp_ens/2024320020_final.csv` (exp + ens, Kaggle 0.77188) | 19,858 | yes | `31a1c7f26ecf0baba9f1e18384b7a5ae2bedacb99feaf81783a0c571bb06f500` |
-| `outputs/final/2024320020_final.csv` (**final**, exp + ens + hub penalty, Kaggle 0.77429) | 19,858 | yes | `5ed9a421a163b0825f9690aaa7e68819f1d757f89a0c4b63e4c86336b970a810` |
+| `outputs/final/2024320020_final.csv` (**final**, exp + ens + hub penalty, 100 candidates, Kaggle 0.77520) | 19,858 | yes | `b30d6dd3841e31c1a2caa68107902eb1f2fdd42649cb3abbae3f85492ff2b389` |
+| exp + ens + hub penalty, 50 candidates (Kaggle 0.77429) | 19,858 | yes | `5ed9a421a163b0825f9690aaa7e68819f1d757f89a0c4b63e4c86336b970a810` |
 | `outputs/memory/submission/mem_rerank/2024320020_final.csv` (Kaggle 0.76865) | 19,858 | yes | `52cce880dba2cc4713acbe4b66976f30646bc32e6e8149428ad445f6ee449541` |
 | `outputs/pseudo/submission/2024320020_final.csv` | 19,858 | yes | `501bbfa8c12258f34612fb038db27f4759a5fac8e5a136a6ef8ec1438ca48ee6` |
 

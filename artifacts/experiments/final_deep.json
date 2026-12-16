@@ -1,0 +1,24 @@
+{
+  "method": "final_hub pipeline with 100 candidates per query: the 50 submitted candidates + the next 50 of the same first stage, both cross-encoders on the added 50, fusion w 0.5 and hub penalty lam 0.3, row z-scores scaled on the first 50 (scripts/extend_candidates.py, make_final.py --zscore-depth 50)",
+  "kaggle_public_recall_at_10": 0.7752,
+  "previous_final": {
+    "method": "final_hub (50 candidates)",
+    "kaggle_public_recall_at_10": 0.77429,
+    "sha256": "5ed9a421a163b0825f9690aaa7e68819f1d757f89a0c4b63e4c86336b970a810"
+  },
+  "depth_selection": "artifacts/experiments/candidate_depth.json (tuning slice: hybrid@50 0.8738 -> hybrid@100 0.9348; rule fixed before the run: >= +4 points)",
+  "added_candidates": {
+    "computed_on": "Colab Tesla T4, torch 2.10.0+cu128, numpy 2.2.6, transformers 5.20.2",
+    "base_top50_agreement": 0.9998620203444456,
+    "base_score_max_abs_difference": 0.007770000000000721
+  },
+  "rows_changed_vs_previous_final": 2260,
+  "test_csv": {
+    "rows": 19858,
+    "candidates_per_row": 10,
+    "sha256": "b30d6dd3841e31c1a2caa68107902eb1f2fdd42649cb3abbae3f85492ff2b389"
+  },
+  "row_fingerprints": "artifacts/experiments/final_deep_rows.txt (query_id, first 12 hex of sha256 of its 10 IDs joined by commas)",
+  "min_row_match": 0.995,
+  "min_row_match_reason": "the 50 added candidates were computed on a T4; another GPU can move a product across rank 100 or reorder near-tied cross-encoder scores in a few rows. The 50 submitted candidates are byte-identical on the L4."
+}
