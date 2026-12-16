@@ -196,9 +196,9 @@ The 6.1 percentage point gain in tuning coverage exceeded the four-point thresho
 
 ## Rules followed
 
-- **Data.** The course files were the only source of reviews, product metadata and labels. I used no external datasets, web crawling, LLM services or other external APIs.
+- **Data.** The retrieval and ranking pipeline uses only the course-provided data and the approved pretrained BERT checkpoint. No external datasets, web crawling or external LLM APIs were used, and no review text was sent to an external service.
 - **Model.** All three final checkpoints share the same base model, `google-bert/bert-base-uncased`. [`model_policy.py`](src/review_retrieval/model_policy.py) checks the pinned revision and the training provenance of local checkpoints. [Model eligibility](docs/model_eligibility.md)
-- **Test data.** I fine-tuned the three submitted models only on `train_gold.json`. The test predictions motivated the [review expansion experiment](docs/bm25_v2.md). I fixed its parameters on the tuning split and chose between the two submitted variants using public Recall@10. Apart from this choice and the final selection below, every setting was chosen on training queries. The separate self-training experiment above used test reviews during training; its checkpoint and predictions are not part of the submission.
+- **Test data.** The three submitted models were fine-tuned on `train_gold.json`; test reviews are their inputs at prediction time. The test predictions motivated the [review expansion experiment](docs/bm25_v2.md); I fixed its parameters on the tuning split and chose between the two submitted variants using public Recall@10. Apart from this choice and the final selection below, every setting was chosen on training queries. The guidelines allow training on the reviews in `test_queries.json`, so I also tried self-training with 2,762 pseudo-labelled test queries; it gained only 0.00020 in public Recall@10, and the final ensemble uses the supervised checkpoints.
 - **Reproducibility.** I used seed 42 for the data split and model training. Quick mode checks the downloaded models and compares the output with the submitted file as described [above](#3-check-the-result).
 - **Repository contents.** The four course data files, model weights and generated outputs are excluded by [`.gitignore`](.gitignore).
 
