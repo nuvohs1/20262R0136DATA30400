@@ -14,13 +14,13 @@ Given five reviews of one product, the task is to return ten distinct product ID
 
 I started with SQLite BM25, which scored 0.38120. Combining a field-weighted BM25 retriever with a fine-tuned BERT bi-encoder raised public Recall@10 to 0.72333. The largest improvement after retrieval came from scoring each shortlisted product together with the reviews. The last experiment doubled the shortlist from 50 to 100 and improved the score by 0.00091.
 
-[How to run](#how-to-run) · [Method](#method) · [Results](#results) · [Other experiments](#other-experiments) · [Repository layout](#repository-layout)
+[How to run](#how-to-run) · [Method](#method) · [Results](#results) · [Other experiments](#other-experiments) · [Rules followed](#rules-followed) · [Repository layout](#repository-layout)
 
 ## How to run
 
 After installing the dependencies and copying the course files, **`bash run_all.sh` runs the entire inference pipeline**. It defaults to `quick`. The separate stage scripts are for individual experiments.
 
-Use a Linux terminal with Bash and a CUDA-enabled NVIDIA GPU. The course SageMaker setup was `ml.g6.2xlarge` (L4, 24 GB) with the `conda_pytorch` environment and Python 3.10.20. Allow roughly 4.5 hours on one L4 for inference, plus download time. This is an estimate from the individual stages.
+Use a Linux terminal with Bash and a CUDA-enabled NVIDIA GPU. The course SageMaker setup was `ml.g6.2xlarge` (L4, 24 GB) with the `conda_pytorch` environment and Python 3.10.20. Allow roughly 4.5 hours on one L4 for inference, plus download time (an estimate from the individual stages), and about 5 GB of disk space.
 
 ### 1. Clone and add the course files
 
@@ -49,7 +49,7 @@ python -c "import torch; print(torch.__version__); assert torch.cuda.is_availabl
 bash run_all.sh quick
 ```
 
-**Notebook alternative.** Select the `conda_pytorch` kernel and open a notebook in the cloned repository root. After copying the data, run this cell. It uses the kernel's interpreter and reports a failed command as a cell error.
+**Notebook alternative.** Select the `conda_pytorch` kernel and open a notebook in the cloned repository root. After copying the data, run this cell. It uses the kernel's interpreter, prints the progress in the cell, saves it to `quick_run.log` and reports a failed run as a cell error.
 
 ```python
 import os
@@ -57,8 +57,15 @@ import subprocess
 import sys
 
 subprocess.run([sys.executable, "-m", "pip", "install", "-r", "requirements.txt"], check=True)
-subprocess.run(["bash", "run_all.sh", "quick"], check=True,
-               env={**os.environ, "PYTHON_BIN": sys.executable})
+env = {**os.environ, "PYTHON_BIN": sys.executable}
+with open("quick_run.log", "w") as log, subprocess.Popen(
+        ["bash", "run_all.sh", "quick"], env=env, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as run:
+    for line in run.stdout:  # show progress in the cell and keep a log
+        print(line, end="", flush=True)
+        log.write(line)
+if run.returncode:
+    raise RuntimeError(f"run_all.sh failed (exit code {run.returncode}); see quick_run.log")
 ```
 
 The runner performs these steps in order.
@@ -130,7 +137,7 @@ Some products repeatedly appeared in the top ten for unrelated queries. I counte
 
 ## Results
 
-The validation column uses 4,000 held-out queries with five reviews each. The Kaggle column reports public Recall@10. A dash indicates that the corresponding five-review validation result was unavailable.
+The validation column uses 4,000 held-out queries with five reviews each. The Kaggle column reports public Recall@10. A dash means there is no ordinary validation score: validation products have no labelled reviews, so review expansion cannot act there, and the later rows were compared on the proxy split described below.
 
 | Method | Validation | Kaggle |
 | --- | ---: | ---: |
@@ -176,7 +183,7 @@ The 6.1 percentage point gain in tuning coverage exceeded the four-point thresho
 | Experiment | Outcome and decision |
 | --- | --- |
 | [BM25 field and review-level fusion](docs/bm25_tuning.md) | The early variants fell below BM25 v2. |
-| [Self-training](docs/pseudo_labeling.md) | Adding 2,762 pseudo-labelled test queries scored 0.76936, a gain of 0.00020 over A. The final models use supervised training only. |
+| [Self-training](docs/pseudo_labeling.md) | Adding 2,762 pseudo-labelled test queries scored 0.76936, a gain of 0.00020 over A. Because it trains on test reviews, it is excluded; the final models use supervised training only. |
 | [Category classifier](docs/category_auxiliary.md) | Top-five category accuracy reached 79.5%, but tuning selected a ranking weight of zero. |
 | [Approximate dense search](docs/ann_ivf.md) | IVF was six times faster. Dense validation Recall@10 fell from 0.4567 to 0.4400, so I kept exact search. |
 | [Dense labelled-review bonus](docs/memory_proxy.md) | Public scores were 0.76865 with A and 0.76795 with A and B. Both fell below their respective baselines. |
@@ -184,9 +191,16 @@ The 6.1 percentage point gain in tuning coverage exceeded the four-point thresho
 | [Learned fusion](docs/learned_fusion.md) | Five-fold cross-validation on the proxy tuning split favoured the simple average, 0.6040 versus 0.6028. |
 | [Second-round bi-encoder](docs/ance_round2.md) | Replacing BM25 training negatives with hybrid negatives scored 0.76815 with the same 50-candidate rerankers and penalty, down from 0.77429. |
 
-## Training data and model selection
+## Rules followed
 
-- **Data and model.** The final pipeline uses the course files and one [pinned BERT checkpoint](docs/model_eligibility.md). It makes no external LLM calls. The self-training experiment and the analysis of predicted IDs are described above.
+- **Data.** Only the four course files are used: no external data, no web crawling and no external LLM or API calls. Review text never leaves the machine.
+- **Model.** Only `google-bert/bert-base-uncased` at a pinned revision. [`model_policy.py`](src/review_retrieval/model_policy.py) refuses any other checkpoint, and every fine-tuned checkpoint records its base model and training data ([model eligibility](docs/model_eligibility.md)).
+- **Test data.** Test reviews are used only as inputs at prediction time. Every model is trained on `train_gold.json`, and every setting is chosen on training queries. Two analyses touched test predictions and are reported: the self-training experiment (excluded from the final file, above) and the share of confident BM25 test predictions that are training products, which motivated review expansion (its settings were fixed on the tuning slice).
+- **Reproducibility.** Every random step uses seed 42. The checkpoint ZIP and its 16 files are checked against SHA-256 values in [artifacts/model_manifest.json](artifacts/model_manifest.json), and the output is compared with the submitted file.
+- **Repository contents.** Only code, settings and small records are committed. Course data, checkpoints and outputs are listed in `.gitignore`.
+
+## Model selection
+
 - **Development.** With seed 42, I split the 20,000 labelled queries by product into 12,000 for fitting, 4,000 for tuning and 4,000 for validation. I chose the stopping epochs and dense weight on tuning queries, then retrained the final checkpoints on all 20,000.
 - **Fusion.** The proxy tuning split determined the ensemble weight and hub penalty. To score one proxy split, I counted false matches on the other. For test inference the counts use both splits.
 - **Submission.** I selected the highest public Recall@10 among the fixed submissions. The [selection record](docs/final_selection.md) lists the alternatives, and the [evaluation notes](docs/evaluation_metrics.md) include additional ranking metrics.
