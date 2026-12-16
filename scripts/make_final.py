@@ -126,7 +126,7 @@ def main():
     if record and "row_fingerprints" in record:
         rows_same = 1.0 if same else row_match(cands["query_ids"], lists, ROOT / record["row_fingerprints"].split()[0])
     write_json(args.output_dir / "metrics.json", {
-        "method": "BM25 v2 + review expansion + 3*z(LTR BERT) top 50 -> mean of two BERT cross-encoders, fused with w"
+        "method": f"BM25 v2 + review expansion + {cands['first_stage']['alpha']}*z(LTR BERT) top {shape[1]} -> mean of two BERT cross-encoders, fused with w"
                   + (", minus the hub penalty" if hub else ""),
         "pair": PAIR, "weight": weight, "weight_source": str(args.selection.relative_to(ROOT) if args.selection.is_relative_to(ROOT) else args.selection),
         "hub_penalty_lam": hub["lam"] if hub else None, "zscore_depth": args.zscore_depth,

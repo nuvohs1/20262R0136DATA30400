@@ -3,7 +3,7 @@
 \documentclass[acmsmall,nonacm]{acmart}
 
 \usepackage{tikz}
-\usetikzlibrary{fit,arrows.meta,backgrounds}
+\usetikzlibrary{arrows.meta}
 \usepackage{multirow}
 
 \settopmatter{printacmref=false, printccs=false, printfolios=true}
@@ -21,7 +21,7 @@
 
 
 \begin{abstract}
-A review may describe how a product fits into a room more precisely than it describes the product itself. We investigate how to rank 50,000 catalog entries given five such reviews. Our first stage combines field-weighted BM25 with a BERT bi-encoder trained on review--product pairs. Two cross-encoders rerank the shortlist, with a penalty for items that frequently appear in unrelated queries' top ten. The final system reaches 0.77520 public Recall@10 on Kaggle. Doubling the shortlist from 50 to 100 recovered 244 of 505 missing answers on the tuning set, yet improved public Recall@10 by just 0.00091. We examine this gap through the ranks of recovered products and cases where an apparently specific clue points to the wrong item.
+How much does a retrieval system gain from reading twice as many candidates? For each set of five reviews, we ranked 50,000 products using field-weighted BM25 and a fine-tuned BERT bi-encoder. Two cross-encoders then scored the shortlisted products, with a penalty for items that often appeared in the top ten for unrelated queries. Extending the shortlist from 50 to 100 recovered 244 of 505 missing answers on the tuning set. The public Kaggle gain was much smaller, from 0.77429 to 0.77520 Recall@10. An analysis of the 50-candidate system helps explain why. Of 310 products that reranking brought into the top ten on a proxy validation set, 213 already ranked between 11 and 20.
 \end{abstract}
 
 \maketitle
@@ -31,7 +31,7 @@ A review may describe how a product fits into a room more precisely than it desc
 
 Each query in this task consists of five customer reviews of one product. A system must rank the full catalog of 50,000 products, each described by a title, a store name, a feature list and a description, and return ten distinct product IDs. A query is counted as correct when the reviewed product is among the ten. The training set contains 20,000 queries with their correct product and a four-level category path (500 leaf categories), and the test set contains 19,858 queries.
 
-A model number or a brand can be decisive when it occurs in both texts. Other matches require more context. For example, the title of one brewer in the catalog consists of a model code and the word \emph{Brewer}. Its description contains a term repeated throughout the corresponding reviews, \emph{coffee}. Conversely, a reference to a TV stand can describe the surroundings of a fireplace or a feature of the product itself. These examples illustrate two questions. How much can we recover by changing which products reach the reranker? When does reading the reviews and metadata together change the decision?
+A product title can omit the very word that buyers use most consistently. In one validation case, the title \emph{CT1000WHGEN Brewer} gives a model number while the repeated word \emph{coffee} appears in the description. In another, a reference to a TV stand points the ranker toward the wrong fireplace. Both examples raise the same question: when should evidence from a joint reading of the reviews and product text outweigh the initial retrieval score?
 
 We use a retrieve-then-rerank design~\cite{nogueira2019passage}. Candidate recall measures whether the first stage gives the reranker a chance to find the answer. Recall@10 measures whether the system uses that chance.
 
@@ -66,7 +66,7 @@ We use a retrieve-then-rerank design~\cite{nogueira2019passage}. Candidate recal
 
 Figure~\ref{fig:framework} follows one query through the system. Let $z_C$ standardise scores across the catalog for this query. For product $i$, the first-stage score is
 \[
-  s_1(i)=z_C(m_i)+b_i+3z_C(d_i),
+  s_1(i)=z_C(m_i)+b_i+3z_C(d_i).
 \]
 Here $m_i$ is the BM25F metadata score, $b_i$ is a bonus for a strong match to labelled reviews, and $d_i$ is the mean of five review--product cosine similarities. We keep the first 50 products and append the next 50 distinct products in the hybrid ranking.
 
@@ -131,7 +131,7 @@ Time per epoch (L4) & 13.6 / 22.7 min & about 33 / 55 min (development / full) \
 \label{sec:results}
 
 \subsection{Comparison of methods}
-Table~\ref{tab:main} reports public Kaggle Recall@10 for the submitted variants shown below together with Recall@10 on the 4,000 validation queries. All methods rank the full catalog.
+Table~\ref{tab:main} compares the submitted files on the public leaderboard. Local results use 4,000 held-out queries with five reviews each. Where the experiment used a different evaluation protocol, the validation column is marked n/a.
 
 \begin{table}[htbp]
 \caption{Public Kaggle and ordinary validation Recall@10. Each reranking row uses 50 hybrid candidates except the last, which uses 100. CE denotes a cross-encoder.}
@@ -158,7 +158,7 @@ Table~\ref{tab:main} reports public Kaggle Recall@10 for the submitted variants 
  & + mean of CE A, B and C & 0.77127 & n/a$^{c}$ \\
  & + mean of CE A and B & 0.77188 & n/a$^{c}$ \\
  & + mean of CE A and B, hub penalty & 0.77429 & n/a$^{c}$ \\
- & \textbf{+ the same with 100 candidates (final, best)} & \textbf{0.77520} & n/a$^{c}$ \\
+ & \textbf{+ A and B, hub penalty, 100 candidates} & \textbf{0.77520} & n/a$^{c}$ \\
 \bottomrule
 \end{tabular}
 
@@ -197,15 +197,15 @@ Epoch & Mean training loss & Tuning R@1 (\%) & Tuning R@10 (\%) \\
 \label{sec:proxy}
 Ordinary validation favoured B over A (0.7145 versus 0.7073), whereas the public leaderboard favoured A (0.76916 versus 0.75929). Each training product has one labelled query. Holding out a product thus removes its labelled reviews from the retrieval index. Test predictions suggested a different condition: among confident BM25 predictions, 45--48\% of top-ranked products appeared in training. This is an observation about predicted IDs. The true overlap is unknown because test labels are hidden.
 
-To isolate the effect of labelled reviews, we constructed a proxy from the tuning and validation splits. For a randomly chosen half of the queries, two reviews enter the index under the correct ID and the other three form the query. The remaining queries also use three reviews, but contribute none to the index. The equal-sized groups let us compare both conditions without estimating their prevalence in the test set. Weights are fitted on proxy tuning queries. On proxy validation, A has the higher recall in the indexed group, whereas B has a small lead in the other group (Table~\ref{tab:proxy}).
+To isolate the effect of labelled reviews, we constructed a proxy from the tuning and validation splits. For a randomly chosen half of the queries, two reviews enter the index under the correct ID and the other three form the query. The remaining queries also use three reviews, but contribute none to the index. We call these groups indexed and unindexed, respectively. Weights are fitted on proxy tuning queries. On proxy validation, A has the higher recall in the indexed group, whereas B has a small lead in the other group (Table~\ref{tab:proxy}).
 
 \begin{table}[htbp]
-\caption{Proxy validation (Recall@10; three-review queries, half of the products with two labelled reviews) and Kaggle Recall@10. All rows use the hybrid first stage. Hub counts for each split come from the other split.}
+\caption{Proxy validation (Recall@10; three-review queries, half of the products with two labelled reviews) and Kaggle Recall@10. All rows use 50 candidates. Hub counts come from the opposite split. The last row has 2,453 hits in 4,000 queries (0.61325 before rounding).}
 \label{tab:proxy}
 \centering\small
 \begin{tabular}{@{}lccccc@{}}
 \toprule
-Reranker & Proxy tuning & Proxy val. & With labels & Without labels & Kaggle \\
+Reranker & Tuning & Proxy val. & Indexed & Unindexed & Kaggle \\
 \midrule
 CE A & 0.5908 & 0.5995 & 0.6125 & 0.5865 & 0.76916 \\
 CE B & 0.5853 & 0.5965 & 0.6040 & 0.5890 & 0.75929 \\
@@ -254,7 +254,7 @@ All queries & 4,000 & 2,453 & 61.3 \\
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:movement} locates the largest gains near the cutoff. Of the 310 products recovered, 213 originally ranked between 11 and 20. Farther down the shortlist, the system still recovered 45 of the 299 products at ranks 31--50, including the brewer in TR05706. All 1,022 first-ranked correct products stayed in the final ten. Most losses instead came from ranks 6--10, where 81 products dropped below the cutoff. A comparison of aggregate recall alone hides both movements.
+The largest changes occurred near the cutoff (Table~\ref{tab:movement}). Of 425 answers initially ranked 11--20, 213 reached the top ten. Only 45 of 299 at ranks 31--50 did so, including the brewer. In the other direction, 81 of the 101 lost hits came from ranks 6--10. Every product initially ranked first remained in the top ten when it was the correct answer.
 
 \subsection{Was it worth doubling the shortlist?}
 We repeated the retrieval experiment with a newly trained development bi-encoder and five reviews per query. On the tuning split, extending the hybrid ranking recovered 244 of the 505 missed products. Alternating between BM25-only and dense-only lists recovered 177. The hybrid gain of 6.1 percentage points exceeded our four-point threshold for doubling the scoring budget. On validation the corresponding counts were 224 and 173 out of 485 misses.
@@ -265,13 +265,13 @@ At depth 100 each cross-encoder scored 1,985,800 test pairs. Added candidates en
 
 %% ------------------------------------------------------------------
 \section{Reproducibility and Use of Data}
-The final checkpoints use only the supplied labelled queries for fine-tuning. All three start from \texttt{google-bert/bert-base-uncased} at revision \texttt{86b5e09}. We used seed 42 for the main split and seeded Python, NumPy and PyTorch. The separate self-training experiment used unlabelled test reviews. We also examined predicted product IDs to assess possible overlap with training products.
+The final checkpoints were fine-tuned on the 20,000 supplied training queries. All three start from \texttt{google-bert/bert-base-uncased} at revision \texttt{86b5e09}. We used seed 42 for the main split and seeded Python, NumPy and PyTorch. The separate self-training experiment used unlabelled test reviews. We also examined predicted product IDs to assess possible overlap with training products.
 
 The command \texttt{bash run\_all.sh quick} downloads three checkpoints and checks their SHA-256 hashes. The original 50 candidates were scored on an NVIDIA L4 and the additional 50 on a Tesla T4. Combining the saved scores reproduces the submitted CSV exactly. A new GPU run can reorder close scores, so the script reports the file hash and, if it differs, the fraction of rows matching all ten IDs in order.
 
 %% ------------------------------------------------------------------
 \section{Conclusion}
-The final system achieved 0.77520 public Recall@10. The most useful change after hybrid retrieval was to combine the first-stage score with a joint reading of the reviews and product text. Doubling the shortlist helped less. Even among the original candidates, the rerankers recovered about half the products at ranks 11--20 but only 15\% of those at ranks 31--50. Improving how the system recognises relevant products far down the ranking remains an open problem.
+The hybrid retriever reached 0.72333 public Recall@10. Reading the candidates jointly with the reviews gave the largest subsequent gain, bringing the score to 0.76916 with one reranker. The final two-reranker system reached 0.77520. Doubling the number of scored pairs accounted for only the last 0.00091. Given that cost, a useful next experiment would be to expand the shortlist only when the first 50 candidates score similarly near the cutoff.
 
 
 \bibliographystyle{ACM-Reference-Format}

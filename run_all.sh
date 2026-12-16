@@ -85,7 +85,7 @@ case "$MODE" in
     bash run_hardneg.sh "$STUDENT_ID" "$WORKERS"              # cross-encoder (hybrid negatives)
     bash run_memory.sh "$STUDENT_ID" "$WORKERS"               # proxy tuning slice: w for exp+ens
     "$PYTHON_BIN" scripts/build_hub_penalty.py --output outputs/hub_penalty.json   # lam on the proxy tuning slice
-    "$PYTHON_BIN" scripts/candidate_depth.py --workers "$WORKERS"   # candidate recall at 50 / 100 on the tuning slice
+    "$PYTHON_BIN" scripts/candidate_depth.py --workers "$WORKERS" --alpha-from outputs/dense_eval/bert-ltr/metrics.json
     SELECTION=outputs/memory/submission/metrics.json
     HUB=outputs/hub_penalty.json
     ;;
@@ -94,7 +94,11 @@ case "$MODE" in
 esac
 
 echo "== 100 candidates per test query: the 50 above + the next 50 of the same ranking (CPU) =="
-[ -f outputs/deep/candidates_test_extra.json ] || "$PYTHON_BIN" scripts/extend_candidates.py build --workers "$WORKERS"
+ALPHA_RECORD=artifacts/experiments/ltr_bert.json
+if [ "$MODE" = full ]; then
+  ALPHA_RECORD=outputs/dense_eval/bert-ltr/metrics.json
+fi
+[ -f outputs/deep/candidates_test_extra.json ] || "$PYTHON_BIN" scripts/extend_candidates.py build --workers "$WORKERS" --alpha-from "$ALPHA_RECORD"
 echo "== Cross-encoder scores for the 50 added candidates (GPU) =="
 for model in rerank hardneg; do
   [ -f outputs/deep/scores_${model}_extra.npy ] || "$PYTHON_BIN" scripts/score_cross_encoder.py \
@@ -109,7 +113,7 @@ echo "== Final file =="
   --hardneg-scores outputs/deep/scores_hardneg_test100.npy --zscore-depth 50 ${MATCH:-}
 "$PYTHON_BIN" scripts/validate_submission.py "outputs/final/${STUDENT_ID}_final.csv"
 if [ "$MODE" = quick ]; then
-  echo "Done: outputs/final/${STUDENT_ID}_final.csv reproduces the submitted file (see the lines above)."
+  echo "Done: outputs/final/${STUDENT_ID}_final.csv passed the quick check. See outputs/final/metrics.json for exact match status."
 else
   echo "Done: outputs/final/${STUDENT_ID}_final.csv (format checked; see the SHA-256 line above for whether it is identical)."
 fi

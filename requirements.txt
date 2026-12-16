@@ -5,3 +5,4 @@
 numpy==2.2.6
 torch==2.10.0          # SageMaker conda_pytorch already has 2.10.0+cu128, which satisfies this pin
 transformers==5.20.2
+gdown==6.5.2          # fallback when Drive returns a download confirmation page
