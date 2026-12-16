@@ -143,7 +143,7 @@ Table~\ref{tab:main} compares the submitted files on the public leaderboard. Loc
 \midrule
 \multirow{3}{*}{BM25} & BM25 baseline (SQLite FTS5) & 0.38120 & 0.3625 \\
  & BM25 v2 (BM25F + RSJ weights) & 0.57538 & 0.5783 \\
- & BM25 v2 + labelled-review expansion & 0.60761 & n/a$^{a}$ \\
+ & BM25 v2 + labelled-review expansion & 0.60761 & 0.5585$^{a}$ \\
 \midrule
 \multirow{3}{*}{Dense / LTR} & BERT bi-encoder, zero-shot & 0.02306 & 0.0170 \\
  & BERT bi-encoder, fine-tuned with listwise LTR & 0.56058 & 0.4568 \\
@@ -163,7 +163,7 @@ Table~\ref{tab:main} compares the submitted files on the public leaderboard. Loc
 \end{tabular}
 
 \smallskip
-\raggedright\scriptsize $^{a}$The ordinary split provides no labelled reviews for the correct product (Section~\ref{sec:proxy}). On test, the hybrid and all reranking rows use the expanded BM25.
+\raggedright\scriptsize $^{a}$The ordinary split provides no labelled reviews for the correct product, so expansion can only raise competing products there (Section~\ref{sec:proxy}). On test, the hybrid and all reranking rows use the expanded BM25.
 $^{b}$Uses test reviews for training; excluded from the final system.
 $^{c}$See Table~\ref{tab:proxy} for 50-candidate proxy results. Only candidate recall was measured locally at depth 100.\par
 \end{table}

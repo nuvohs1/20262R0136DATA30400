@@ -21,7 +21,7 @@
 | Multi-stage + cross-encoder trained with hybrid hard negatives (w = 0.6) | 0.3852 | 0.6232 | 0.7145 | 0.1246 | 0.0714 | 0.5114 | 0.5409 | 0.4864 | 0.75929¹ |
 | Multi-stage + augmented cross-encoder (w = 0.6) | 0.3945 | 0.6290 | 0.7147 | 0.1258 | 0.0715 | 0.5185 | 0.5463 | 0.4934 | – |
 
-¹ The test file uses BM25 v2 with labelled-review expansion (Kaggle 0.60761 on its own). Expansion cannot be measured on the local validation split, because validation products never appear in training.
+¹ The test file uses BM25 v2 with labelled-review expansion (Kaggle 0.60761 on its own). On the local validation split it lowers Recall@10 from 0.5783 to 0.5585: validation products never appear in training, so the bonus can only raise competing products there (`docs/bm25_v2.md`).
 
 The hybrid improves every metric. Its NDCG@10 gain over BM25 v2 (+0.074) is a little smaller than its Recall@10 gain (+0.089). Part of the gain therefore comes from moving the correct product into the top 10 from lower ranks, not only from reordering within it.
 
