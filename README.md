@@ -1,10 +1,24 @@
-# Matching five reviews to a catalog product
+# Review-to-Product Retrieval
 
-DATA304 · Hyesung Shin · 2024320020
+DATA304 Final Project · Hyesung Shin · 2024320020
 
-The system ranks 50,000 products for each set of five reviews and returns ten distinct product IDs. The submitted file scored **0.77520 Recall@10 on the public Kaggle leaderboard**.
+Given five reviews of one product, the task is to return ten distinct product IDs from a catalog of 50,000. A query counts as a hit if its correct product appears anywhere in the ten.
 
-## Reproduce the submission
+| Submission | Details |
+| --- | --- |
+| Kaggle public Recall@10 | **0.77520** |
+| Run from the repository root | `bash run_all.sh quick` |
+| Output | `outputs/final/2024320020_final.csv` |
+| Trained checkpoints | [models_2024320020.zip on Google Drive (1.3 GB)](https://drive.google.com/file/d/1BM16spl36PTRRuj8Tl8XxWP2iO6fwucc/view?usp=sharing) |
+| Base model | `google-bert/bert-base-uncased` at revision `86b5e09` |
+
+I started with SQLite BM25, which scored 0.38120. Combining a field-weighted BM25 retriever with a fine-tuned BERT bi-encoder raised public Recall@10 to 0.72333. The largest improvement after retrieval came from scoring each shortlisted product together with the reviews. The last experiment doubled the shortlist from 50 to 100 and improved the score by 0.00091.
+
+[How to run](#how-to-run) · [Method](#method) · [Results](#results) · [Other experiments](#other-experiments) · [Repository layout](#repository-layout)
+
+## How to run
+
+After installing the dependencies and copying the course files, **`bash run_all.sh` runs the entire inference pipeline**. It defaults to `quick`. The separate stage scripts are for individual experiments.
 
 Use a Linux terminal with Bash and a CUDA-enabled NVIDIA GPU. The course SageMaker setup was `ml.g6.2xlarge` (L4, 24 GB) with the `conda_pytorch` environment and Python 3.10.20. Allow roughly 4.5 hours on one L4 for inference, plus download time. This is an estimate from the individual stages.
 
@@ -47,7 +61,15 @@ subprocess.run(["bash", "run_all.sh", "quick"], check=True,
                env={**os.environ, "PYTHON_BIN": sys.executable})
 ```
 
-The runner checks the environment, audits the data and runs the tests. It downloads [models_2024320020.zip (1.3 GB)](https://drive.google.com/file/d/1BM16spl36PTRRuj8Tl8XxWP2iO6fwucc/view?usp=sharing) and verifies the archive and all 16 files against the [model manifest](artifacts/model_manifest.json). If Drive blocks automatic downloads, place the intact ZIP beside `run_all.sh` and rerun the command. Keep the same data and checkpoints when resuming an interrupted run.
+The runner performs these steps in order.
+
+1. Check the GPU and package versions, audit the course files and run the unit tests.
+2. Download the three checkpoints and verify the ZIP and all 16 files against the [model manifest](artifacts/model_manifest.json).
+3. Encode the catalog and test reviews, then retrieve and score the first 50 products per query.
+4. Extend each list to 100 and score the additional 50 products with both cross-encoders.
+5. Combine the scores, apply the hub penalty, write the CSV and compare it with the submission.
+
+If Drive blocks automatic downloads, place `models_2024320020.zip` beside `run_all.sh` and rerun the command. To select a different interpreter, use `PYTHON_BIN=python3 bash run_all.sh quick`. To resume a run, keep the same input files and checkpoints.
 
 ### 3. Check the result
 
@@ -64,31 +86,119 @@ The [submission record](artifacts/experiments/final_deep.json) lists the CSV SHA
 
 The first 50 candidates were scored on a SageMaker L4 and the next 50 on a Colab T4. Combining the saved scores reproduces the exact hash. The original 50-candidate run was also checked from a clean copy on the L4. The complete 100-candidate run on a single L4 remains unverified.
 
-For retraining, use a separate fresh clone with the same course files and packages, then run `bash run_all.sh full`. This mode downloads the pinned base BERT checkpoint, trains development and full-data models, and rebuilds the ranking. Allow additional GPU time and storage. See [reproduction details](docs/reproduction.md).
+### 4. Optional retraining
 
-## How the ranking works
+```bash
+bash run_all.sh full
+```
 
-1. **Retrieve 100 products.** BM25F weights the title, store, features and description separately. An additional index rewards strong matches to labelled reviews. A shared BERT encoder scores each product against each of the five reviews. We add three times the catalog-standardised mean cosine similarity to the lexical score.
-2. **Rerank the shortlist.** Two BERT cross-encoders read the reviews and one product together. One trained on BM25 negatives, the other on hybrid negatives. We average their standardised scores and mix that average with the retrieval score at equal weights. All fusion statistics come from the original first 50 candidates and apply to all 100.
-3. **Penalise frequent false matches.** For each product, we count incorrect top-ten appearances across 8,000 labelled proxy queries. We subtract `0.3 × log(1 + count / 2)` and return the top ten. [Hub penalty](docs/hub_penalty.md)
+Use a separate fresh clone with the same data and packages. Full mode mines negatives, trains the development and full-data checkpoints, evaluates the hybrid retriever, rebuilds the proxy and hub counts, and scores 100 candidates. It requires access to the base BERT checkpoint. The runner refuses to reuse a quick-mode directory for training. Retraining can change the ranking across GPU environments. [Full reproduction guide](docs/reproduction.md)
+
+## Method
+
+```text
+Five reviews + 50,000 catalog entries
+    ├── BM25F over metadata + labelled-review expansion
+    └── Fine-tuned BERT bi-encoder, mean of five similarities
+                         ↓
+         Hybrid ranking → 100 candidates
+    ├── Cross-encoder A trained on BM25 negatives
+    └── Cross-encoder B trained on hybrid negatives
+                         ↓
+         Fuse retrieval and reranking scores
+         Subtract the hub penalty → 10 product IDs
+```
+
+### Candidate retrieval
+
+**Lexical retrieval.** The baseline used SQLite FTS5. Reviews contain many common opinion words, so I estimated how often each review term also appeared in the correct product's metadata. BM25 v2 uses these supervised term weights, folds common plurals and weights title, store, features and description by 5, 1, 1 and 0.5. A second BM25 index groups labelled reviews by product. It adds a bonus only for unusually strong review matches. [BM25 baseline](docs/bm25_baseline.md) · [BM25 v2](docs/bm25_v2.md)
+
+**Dense retrieval.** I encoded each review separately with BERT and averaged the five cosine similarities to each product. On validation, taking only the highest similarity scored 0.3648, compared with 0.4568 for the mean. Training used a listwise softmax loss with in-batch products and three BM25 hard negatives per query. The hybrid score adds three times the catalog-standardised dense score to the lexical score. [Dense retrieval](docs/dense_retrieval.md) · [Learning to rank](docs/ltr_finetuning.md)
+
+### Reranking and final score
+
+Both cross-encoders read the five reviews and one product passage in a single 512-token input, with up to 64 tokens per review. Each training group contains the correct product and seven alternatives. A draws alternatives from BM25. B draws them from the hybrid ranking. [Reranking](docs/reranking.md) · [Hard negatives](docs/hard_negatives.md)
+
+```text
+ensemble = (z(A) + z(B)) / 2
+final    = 0.5 × z(hybrid) + 0.5 × z(ensemble) − 0.3 × log(1 + count / 2)
+```
+
+Here each `z` uses the mean and standard deviation of the original 50 candidates for that query and applies them to all 100. This keeps the relative order of the original candidates fixed when the extra 50 enter the list.
+
+Some products repeatedly appeared in the top ten for unrelated queries. I counted these false matches on 8,000 labelled proxy queries, excluding each query's own correct product from its count. Dividing by two expresses the count per 4,000 queries, the scale used when choosing the penalty weight. [Hub penalty](docs/hub_penalty.md)
 
 ## Results
 
-| Method | Public Recall@10 |
+The validation column uses 4,000 held-out queries with five reviews each. The Kaggle column reports public Recall@10. A dash indicates that the corresponding five-review validation result was unavailable.
+
+| Method | Validation | Kaggle |
+| --- | ---: | ---: |
+| SQLite FTS5 BM25 | 0.3625 | 0.38120 |
+| BM25 v2, metadata only | 0.5783 | 0.57538 |
+| BM25 v2 + labelled-review expansion | — | 0.60761 |
+| Zero-shot BERT | 0.0170 | 0.02306 |
+| BERT fine-tuned with listwise learning to rank | 0.4568 | 0.56058 |
+| Hybrid retrieval | 0.6673 | 0.72333 |
+| Hybrid + cross-encoder A | 0.7073 | 0.76916 |
+| Hybrid + cross-encoder B | 0.7145 | 0.75929 |
+| Hybrid + average of A and B | — | 0.77188 |
+| Average of A and B + hub penalty, 50 candidates | — | 0.77429 |
+| **Average of A and B + hub penalty, 100 candidates** | **—** | **0.77520** |
+
+### Why validation and Kaggle disagreed
+
+Every training product has one labelled query. Holding it out removes all its reviews from the labelled index. The ordinary validation hybrid therefore uses metadata-only BM25, while the test hybrid includes review expansion. Among confident BM25 test predictions, 45–48% of the top-ranked IDs appeared in training. The actual overlap of the correct products is unknown.
+
+I tested both conditions with a proxy split. Half the products contributed two reviews to the labelled index. Every query used three reviews, keeping query length comparable across the groups. The proxy reversed the order of A and B seen on ordinary validation, in line with Kaggle. It also favoured the three-model ensemble, whose public score fell below the two-model average. [Proxy design and results](docs/memory_proxy.md)
+
+| Reranker at depth 50 | Proxy validation Recall@10 |
 | --- | ---: |
-| SQLite FTS5 BM25 | 0.38120 |
-| BM25F with learned term weights and plural folding | 0.57538 |
-| BM25F with labelled-review expansion | 0.60761 |
-| Zero-shot BERT | 0.02306 |
-| BERT fine-tuned with listwise learning to rank | 0.56058 |
-| Hybrid retrieval | 0.72333 |
-| Hybrid + BM25-negative reranker | 0.76916 |
-| Hybrid + both rerankers | 0.77188 |
-| Both rerankers + hub penalty, 50 candidates | 0.77429 |
-| **Both rerankers + hub penalty, 100 candidates** | **0.77520** |
+| A | 0.5995 |
+| B at its submitted weight of 0.6 | 0.5955 |
+| Average of A and B | 0.60425 |
+| Average of A and B + hub penalty | 0.61325 |
 
-Extending the hybrid ranking recovered 244 of 505 missed products on 4,000 tuning queries. Alternating between separate BM25 and dense lists recovered 177. The extra candidates changed 2,260 test lists, with a public gain of 0.00091. [Depth comparison](docs/candidate_depth.md)
+### Why 100 candidates?
 
-The final models fine-tune [bert-base-uncased at revision 86b5e09](docs/model_eligibility.md) on the supplied labelled queries. Development used 12,000 queries for fitting, 4,000 for tuning and 4,000 for validation. Final training used all 20,000. We examined predicted IDs to assess possible train/test product overlap. The true overlap is unknown. A separate [self-training experiment](docs/pseudo_labeling.md) used unlabelled test reviews and scored 0.76936. We chose the highest public score among the submitted variants. [Selection record](docs/final_selection.md)
+I retrained a development bi-encoder and compared three ways to build the shortlist. These numbers measure how often the answer reached the reranker. The development cross-encoders were unavailable for scoring the extra candidates locally.
 
-To compile the report in Overleaf, upload [main.tex](report/main.tex) and [references.bib](report/references.bib) to the same project and use pdfLaTeX and BibTeX.
+| Shortlist | Tuning coverage | Validation coverage | Tuning misses recovered |
+| --- | ---: | ---: | ---: |
+| Hybrid top 50 | 87.38% | 87.88% | — |
+| Hybrid top 50 + alternating BM25 and dense results | 91.80% | 92.20% | 177 of 505 |
+| **Hybrid top 100** | **93.48%** | **93.48%** | **244 of 505** |
+
+The 6.1 percentage point gain in tuning coverage exceeded the four-point threshold set before the experiment. In the test submission, added candidates entered the top ten for 2,260 of 19,858 queries. Doubling the number of scored pairs yielded a small public gain, from 0.77429 to 0.77520. [Candidate depth experiment](docs/candidate_depth.md)
+
+## Other experiments
+
+| Experiment | Outcome and decision |
+| --- | --- |
+| [BM25 field and review-level fusion](docs/bm25_tuning.md) | The early variants fell below BM25 v2. |
+| [Self-training](docs/pseudo_labeling.md) | Adding 2,762 pseudo-labelled test queries scored 0.76936, a gain of 0.00020 over A. The final models use supervised training only. |
+| [Category classifier](docs/category_auxiliary.md) | Top-five category accuracy reached 79.5%, but tuning selected a ranking weight of zero. |
+| [Approximate dense search](docs/ann_ivf.md) | IVF was six times faster. Dense validation Recall@10 fell from 0.4567 to 0.4400, so I kept exact search. |
+| [Dense labelled-review bonus](docs/memory_proxy.md) | Public scores were 0.76865 with A and 0.76795 with A and B. Both fell below their respective baselines. |
+| [Augmented cross-encoder C](docs/augmented_cross_encoder.md) | C scored 0.76906. Averaging A, B and C scored 0.77127, below 0.77188 for A and B. |
+| [Learned fusion](docs/learned_fusion.md) | Five-fold cross-validation on the proxy tuning split favoured the simple average, 0.6040 versus 0.6028. |
+| [Second-round bi-encoder](docs/ance_round2.md) | Replacing BM25 training negatives with hybrid negatives scored 0.76815 with the same 50-candidate rerankers and penalty, down from 0.77429. |
+
+## Training data and model selection
+
+- **Data and model.** The final pipeline uses the course files and one [pinned BERT checkpoint](docs/model_eligibility.md). It makes no external LLM calls. The self-training experiment and the analysis of predicted IDs are described above.
+- **Development.** With seed 42, I split the 20,000 labelled queries by product into 12,000 for fitting, 4,000 for tuning and 4,000 for validation. I chose the stopping epochs and dense weight on tuning queries, then retrained the final checkpoints on all 20,000.
+- **Fusion.** The proxy tuning split determined the ensemble weight and hub penalty. To score one proxy split, I counted false matches on the other. For test inference the counts use both splits.
+- **Submission.** I selected the highest public Recall@10 among the fixed submissions. The [selection record](docs/final_selection.md) lists the alternatives, and the [evaluation notes](docs/evaluation_metrics.md) include additional ranking metrics.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| [run_all.sh](run_all.sh) | Main entry point for inference and retraining |
+| [scripts/](scripts/) and [src/review_retrieval/](src/review_retrieval/) | Training, retrieval, scoring, fusion and submission checks |
+| [tests/](tests/) | Unit tests, also runnable with `python -m unittest discover -s tests` |
+| [artifacts/](artifacts/) | Data audit, split IDs, checkpoint hashes, selected settings and submission fingerprints |
+| [docs/](docs/) | Experiment records and reproduction details |
+| [notebooks/](notebooks/) | SageMaker and Colab runs |
+| [report/](report/) | Upload [main.tex](report/main.tex) and [references.bib](report/references.bib) to one Overleaf project and compile with pdfLaTeX and BibTeX. |
