@@ -196,9 +196,9 @@ The 6.1 percentage point gain in tuning coverage exceeded the four-point thresho
 
 ## Rules followed
 
-- **Data.** The retrieval and ranking pipeline uses only the course-provided data and the approved pretrained BERT checkpoint. No external datasets, web crawling or external LLM APIs were used, and no review text was sent to an external service.
+- **Data.** I used the course files for all reviews, labels and product metadata. The matching pipeline runs locally and makes no calls to external LLM services.
 - **Model.** All three final checkpoints share the same base model, `google-bert/bert-base-uncased`. [`model_policy.py`](src/review_retrieval/model_policy.py) checks the pinned revision and the training provenance of local checkpoints. [Model eligibility](docs/model_eligibility.md)
-- **Test data.** The three submitted models were fine-tuned on `train_gold.json`; test reviews are their inputs at prediction time. The test predictions motivated the [review expansion experiment](docs/bm25_v2.md); I fixed its parameters on the tuning split and chose between the two submitted variants using public Recall@10. Apart from this choice and the final selection below, every setting was chosen on training queries. The guidelines allow training on the reviews in `test_queries.json`, so I also tried self-training with 2,762 pseudo-labelled test queries; it gained only 0.00020 in public Recall@10, and the final ensemble uses the supervised checkpoints.
+- **Test data.** I fine-tuned all three final models on `train_gold.json` alone. The course guidelines also allow training on unlabelled test reviews. I tried this in the separate self-training experiment described above.
 - **Reproducibility.** I used seed 42 for the data split and model training. Quick mode checks the downloaded models and compares the output with the submitted file as described [above](#3-check-the-result).
 - **Repository contents.** The four course data files, model weights and generated outputs are excluded by [`.gitignore`](.gitignore).
 
@@ -206,7 +206,7 @@ The 6.1 percentage point gain in tuning coverage exceeded the four-point thresho
 
 - **Development.** I trained the development models on 12,000 queries, tuned the stopping epochs and dense weight on 4,000, and held out 4,000 for validation. The [BM25 validation index](artifacts/experiments/bm25_v2.json) used all 16,000 non-validation queries for term statistics and review expansion. I then retrained the final checkpoints on all 20,000 labelled queries.
 - **Fusion.** The proxy tuning split determined the ensemble weight and hub penalty. To score one proxy split, I counted false matches on the other. For test inference the counts use both splits.
-- **Submission.** I selected the highest public Recall@10 among the fixed submissions. The [selection record](docs/final_selection.md) lists the alternatives, and the [evaluation notes](docs/evaluation_metrics.md) include additional ranking metrics.
+- **Submission.** The distribution of predicted product IDs prompted the [review expansion experiment](docs/bm25_v2.md). I fixed the bonus parameters on the tuning split and used public Recall@10 to choose between the two variants. The [selection record](docs/final_selection.md) compares the submitted files. I chose the highest public score. See the [evaluation notes](docs/evaluation_metrics.md) for additional metrics.
 
 ## Repository layout
 
