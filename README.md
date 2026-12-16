@@ -196,7 +196,7 @@ The 6.1 percentage point gain in tuning coverage exceeded the four-point thresho
 
 ## Rules followed
 
-- **Data.** I used the course files for all reviews, labels and product metadata. The matching pipeline runs locally and makes no calls to external LLM services.
+- **Data.** I used the course files for all reviews, labels and product metadata. The matching pipeline runs on my own compute instances (the course SageMaker notebook and Google Colab), makes no calls to external LLM services and sends no review text to outside services.
 - **Model.** All three final checkpoints share the same base model, `google-bert/bert-base-uncased`. [`model_policy.py`](src/review_retrieval/model_policy.py) checks the pinned revision and the training provenance of local checkpoints. [Model eligibility](docs/model_eligibility.md)
 - **Test data.** I fine-tuned all three final models on `train_gold.json` alone. The course guidelines also allow training on unlabelled test reviews. I tried this in the separate self-training experiment described above.
 - **Reproducibility.** I used seed 42 for the data split and model training. Quick mode checks the downloaded models and compares the output with the submitted file as described [above](#3-check-the-result).

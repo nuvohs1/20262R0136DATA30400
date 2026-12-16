@@ -265,9 +265,9 @@ At depth 100 each cross-encoder scored 1,985,800 test pairs. Added candidates en
 
 %% ------------------------------------------------------------------
 \section{Reproducibility and Use of Data}
-The final checkpoints were fine-tuned on the 20,000 supplied training queries. All three start from \texttt{google-bert/bert-base-uncased} at revision \texttt{86b5e09}. We used seed 42 for the data split, Python, NumPy and PyTorch. The matching pipeline processes the supplied reviews and product metadata locally.
+The final checkpoints were fine-tuned on the 20,000 supplied training queries. All three start from \texttt{google-bert/bert-base-uncased} at revision \texttt{86b5e09}. We used seed 42 for the data split, Python, NumPy and PyTorch. The matching pipeline processes the supplied reviews and product metadata on our own compute instances and makes no external LLM calls.
 
-We scored the first 50 candidates on an NVIDIA L4 and the next 50 on a Tesla T4. Combining these saved scores reproduced the submitted CSV byte for byte. The command \texttt{bash run\_all.sh quick} verifies the downloaded checkpoints and reruns inference. It checks the CSV hash and, if the hash differs, requires at least 99.5\% of rows to match all ten IDs in order. This check allows for small differences in GPU scores near the cutoff.
+We scored the first 50 candidates on an NVIDIA L4 and the next 50 on a Tesla T4. Combining these saved scores reproduced the submitted CSV byte for byte. The command \texttt{bash run\_all.sh quick} verifies the downloaded checkpoints and reruns inference. It checks the CSV hash and, if the hash differs, requires at least 99.5\% of rows to match all ten IDs in order. This check allows for small differences in GPU scores near the cutoff. A complete 100-candidate run on a single L4 has not been repeated.
 
 %% ------------------------------------------------------------------
 \section{Conclusion}
