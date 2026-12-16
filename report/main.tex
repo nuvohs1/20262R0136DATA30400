@@ -164,13 +164,13 @@ Table~\ref{tab:main} compares the submitted files on the public leaderboard. Loc
 
 \smallskip
 \raggedright\scriptsize $^{a}$The ordinary split provides no labelled reviews for the correct product, so expansion can only raise competing products there (Section~\ref{sec:proxy}). On test, the hybrid and all reranking rows use the expanded BM25.
-$^{b}$Uses test reviews for training; excluded from the final system.
+$^{b}$Trains on unlabelled test reviews, which the guidelines permit; not used in the final system.
 $^{c}$See Table~\ref{tab:proxy} for 50-candidate proxy results. Only candidate recall was measured locally at depth 100.\par
 \end{table}
 
 BM25 v2 gained 19.4 percentage points over baseline BM25 on Kaggle. Indexing labelled reviews added 3.2 points. Fine-tuning raised dense retrieval from 0.02306 to 0.56058, still below expanded BM25. Combining them reached 0.72333. The largest subsequent gain came from reranker A, which added 4.58 points.
 
-A second round of bi-encoder training used negatives mined by the hybrid retriever. With the same rerankers and hub penalty at depth 50, the public score fell from 0.77429 to 0.76815. We kept the original bi-encoder. The category classifier also contributed little: despite 79.5\% top-five category accuracy, its best fusion weight was zero. Approximate dense search was six times faster but lowered validation Recall@10 from 0.4567 to 0.4400.
+A second round of bi-encoder training used negatives mined by the hybrid retriever. With the same rerankers and hub penalty at depth 50, the public score fell from 0.77429 to 0.76815. We kept the original bi-encoder. The category classifier also contributed little: despite 79.5\% top-five category accuracy, its best fusion weight was zero. Approximate dense search was six times faster but lowered validation Recall@10 from 0.4568 to 0.4400.
 
 \subsection{What changed during tuning?}
 Two comparisons help separate the contributions grouped together in Table~\ref{tab:main}. On a 2,000-query lexical tuning slice, changing the BM25 parameters and giving the title more weight raised Recall@10 from 38.15\% to 46.90\%. With that configuration held fixed, replacing the extra IDF weighting with supervised term weights raised it to 51.35\%. On the larger 4,000-query tuning slice, plural folding improved the tuned configuration from 53.67\% to 55.80\%. These within-slice comparisons explain why the lexical branch retained both field and term weights. The two slices contain different queries, so their scores cannot be read as one continuous ablation.
@@ -265,9 +265,9 @@ At depth 100 each cross-encoder scored 1,985,800 test pairs. Added candidates en
 
 %% ------------------------------------------------------------------
 \section{Reproducibility and Use of Data}
-The final checkpoints were fine-tuned on the 20,000 supplied training queries. All three start from \texttt{google-bert/bert-base-uncased} at revision \texttt{86b5e09}. We used seed 42 for the main split and seeded Python, NumPy and PyTorch. The separate self-training experiment used unlabelled test reviews. We also examined predicted product IDs to assess possible overlap with training products.
+The final checkpoints were fine-tuned on the 20,000 supplied training queries. All three start from \texttt{google-bert/bert-base-uncased} at revision \texttt{86b5e09}. We used seed 42 for the main split and seeded Python, NumPy and PyTorch. The self-training experiment, which the project guidelines permit, also used unlabelled test reviews; it is not part of the final system. We also examined predicted product IDs to assess possible overlap with training products. The pipeline uses only the supplied files, makes no external LLM calls and sends no review text to external services.
 
-The command \texttt{bash run\_all.sh quick} downloads three checkpoints and checks their SHA-256 hashes. The original 50 candidates were scored on an NVIDIA L4 and the additional 50 on a Tesla T4. Combining the saved scores reproduces the submitted CSV exactly. A new GPU run can reorder close scores, so the script reports the file hash and, if it differs, the fraction of rows matching all ten IDs in order.
+The command \texttt{bash run\_all.sh quick} downloads three checkpoints and checks their SHA-256 hashes. The original 50 candidates were scored on an NVIDIA L4 and the additional 50 on a Tesla T4. Combining the saved scores reproduces the submitted CSV exactly. A new GPU run can reorder close scores, so the script reports the file hash and, if it differs, the fraction of rows matching all ten IDs in order; quick mode fails below 99.5\%. A complete 100-candidate run on a single L4 has not been repeated.
 
 %% ------------------------------------------------------------------
 \section{Conclusion}
