@@ -97,10 +97,10 @@ BM25 pools terms across all five reviews. At inference, the bi-encoder uses up t
 \]
 With 32 queries per batch, the denominator contains 32 positive products and 96 sampled hard negatives shared across the batch. Any duplicate of the current query's positive is masked. The loss rewards a higher score for the correct product relative to the other products in that batch.
 
-\paragraph{Cross-encoders.} Each cross-encoder has a single-logit head on the \texttt{[CLS]} token. For every training query, a group of eight candidates is formed from the correct product and seven negatives, and the loss is the softmax cross-entropy over the eight scores. Table~\ref{tab:train} lists the training settings.
+\paragraph{Cross-encoders.} Each cross-encoder has a single-logit head on the \texttt{[CLS]} token. For each training query, we group the correct product with seven negatives. We then compute the softmax cross-entropy loss over the eight candidate scores. Table~\ref{tab:train} lists the training settings.
 
 \begin{table}[htbp]
-\caption{Training settings. All models use AdamW (weight decay 0.01), linear warm-up over 10\% of the steps followed by linear decay, fp16 mixed precision, gradient clipping at 1.0 and seed 42.}
+\caption{Training settings. Times are listed for development and full training, in that order. All models use AdamW (weight decay 0.01), linear warm-up over 10\% of the steps followed by linear decay, fp16 mixed precision, gradient clipping at 1.0 and seed 42.}
 \label{tab:train}
 \centering\small
 \begin{tabular}{@{}lll@{}}
@@ -112,7 +112,7 @@ Negatives & in-batch + 3 BM25 hard negatives & A: BM25 top 30; B: hybrid top 30 
 Batch, learning rate & 32 queries, $2\cdot10^{-5}$ & 8 queries (64 pairs), $2\cdot10^{-5}$ \\
 Training token limits & review 192, product 256 & 64 per review, 512 in total \\
 Epochs & schedule of 4, epoch 3 selected & schedule of 2, epoch 2 selected \\
-Time per epoch, development / full (L4) & 13.6 / 22.7 min & about 33 / 55 min \\
+Time per epoch (L4) & 13.6 / 22.7 min & about 33 / 55 min \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -168,7 +168,7 @@ $^{b}$The local run included pseudo-labelled validation queries. The Kaggle run 
 $^{c}$See Table~\ref{tab:proxy} for 50-candidate proxy results. Only candidate recall was measured locally at depth 100.\par
 \end{table}
 
-BM25 v2 gained 19.4 percentage points over baseline BM25 on Kaggle. Indexing labelled reviews added 3.2 points. Fine-tuning raised dense retrieval from 0.02306 to 0.56058, still below expanded BM25. Combining them reached 0.72333. The largest subsequent gain came from reranker A, which added 4.58 points.
+On Kaggle, BM25 v2 improved Recall@10 by 19.4 percentage points over the baseline, and indexing labelled reviews added another 3.2 points. Fine-tuning raised dense retrieval Recall@10 from 0.02306 to 0.56058, still below the 0.60761 achieved by expanded BM25. Combining the two retrievers raised Recall@10 to 0.72333. Cross-encoder A delivered the largest gain after retrieval, adding 4.58 percentage points.
 
 A second round of bi-encoder training used negatives mined by the hybrid retriever. With the same rerankers and hub penalty at depth 50, the public score fell from 0.77429 to 0.76815. We kept the original bi-encoder. The category classifier also contributed little: despite 79.5\% top-five category accuracy, its best fusion weight was zero. Approximate dense search was six times faster but lowered validation Recall@10 from 0.4568 to 0.4400.
 
