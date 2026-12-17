@@ -31,7 +31,7 @@ For each set of five reviews, we retrieved candidates from a catalog of 50,000 p
 
 Each query in this task consists of five customer reviews of one product. A system must rank the full catalog of 50,000 products, each described by a title, a store name, a feature list and a description, and return ten distinct product IDs. A query is counted as correct when the reviewed product is among the ten. The training set contains 20,000 queries with their correct product and a four-level category path (500 leaf categories), and the test set contains 19,858 queries.
 
-In one proxy validation query, buyers mentioned \emph{coffee} eleven times, yet the product title was simply \emph{CT1000WHGEN Brewer}. The description supplied the missing link. In another query, references to a TV stand led both cross-encoders to favour the wrong fireplace. These examples illustrate why we kept the retrieval score even after training a reranker.
+In one proxy validation query, buyers mentioned \emph{coffee} eleven times, yet the product title was simply \emph{CT1000WHGEN Brewer}. The description supplied the missing link. In another query, references to a TV stand led both cross-encoders to favour the wrong fireplace. The first case shows what a reranker can recover from the product description; the second shows why the final ranking still includes the retrieval score.
 
 We evaluate the two stages of our retrieve-then-rerank system~\cite{nogueira2019passage} separately. Candidate recall measures how often the shortlist contains the correct product. Recall@10 measures how often it survives the final cut.
 
@@ -112,7 +112,7 @@ Negatives & in-batch + 3 BM25 hard negatives & A: BM25 top 30; B: hybrid top 30 
 Batch, learning rate & 32 queries, $2\cdot10^{-5}$ & 8 queries (64 pairs), $2\cdot10^{-5}$ \\
 Training token limits & review 192, product 256 & 64 per review, 512 in total \\
 Epochs & schedule of 4, epoch 3 selected & schedule of 2, epoch 2 selected \\
-Time per epoch (L4) & 13.6 / 22.7 min & about 33 / 55 min (development / full) \\
+Time per epoch, development / full (L4) & 13.6 / 22.7 min & about 33 / 55 min \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -124,7 +124,7 @@ Time per epoch (L4) & 13.6 / 22.7 min & about 33 / 55 min (development / full) \
 
 \paragraph{Self-training.} We used the gap between the two highest fused scores as a confidence measure. A threshold of 1.65 yielded 90.1\% precision on the tuning split. For local evaluation, we assigned pseudo-labels to 1,079 queries from the tuning and validation splits using only their reviews. Retraining A with these examples added one validation hit in 4,000. For the Kaggle run, we retrained A with 2,762 additional pseudo-labelled test queries and gained 0.00020 in public Recall@10. The final ensemble uses the original supervised checkpoints.
 
-\paragraph{Fitting and selection.} We split the 20,000 labelled queries by product into 12,000 for fitting, 4,000 for tuning and 4,000 for validation. We chose stopping epochs on the tuning split and retrained on all 20,000 queries for test inference. To tune the hub penalty we counted wrong top-ten appearances on proxy validation and scored proxy tuning queries. For evaluation we reversed those roles. At test time we pooled the counts from both splits and divided by two to keep the scale fixed. Correct appearances never contributed to the penalty.
+\paragraph{Fitting and selection.} We split the 20,000 labelled queries by product into 12,000 for fitting, 4,000 for tuning and 4,000 for validation. We chose stopping epochs on the tuning split and retrained on all 20,000 queries for test inference. The fusion weight of 0.5 was chosen on the proxy tuning queries of Section~\ref{sec:proxy}. To tune the hub penalty we counted wrong top-ten appearances on proxy validation and scored proxy tuning queries. For evaluation we reversed those roles. At test time we pooled the counts from both splits and divided by two to keep the scale fixed. Correct appearances never contributed to the penalty.
 
 %% ------------------------------------------------------------------
 \section{Experimental Results}
@@ -208,7 +208,7 @@ To isolate the effect of labelled reviews, we constructed a proxy from the tunin
 Reranker & Tuning & Proxy val. & Indexed & Unindexed & Kaggle \\
 \midrule
 CE A & 0.5908 & 0.5995 & 0.6125 & 0.5865 & 0.76916 \\
-CE B$^{*}$ & 0.5853 & 0.5965 & 0.6040 & 0.5890 & 0.75929 \\
+CE B & 0.5853 & 0.5965 & 0.6040 & 0.5890 & 0.75929 \\
 Mean of CE A and B & 0.5923 & 0.6043 & 0.6125 & 0.5960 & 0.77188 \\
 CE C & 0.6003 & 0.6115 & 0.6155 & 0.6075 & 0.76906 \\
 Mean of CE A, B and C & 0.6040 & 0.6133 & 0.6220 & 0.6045 & 0.77127 \\
@@ -217,7 +217,7 @@ A + B with penalty & 0.5958 & 0.6133 & 0.6260 & 0.6005 & 0.77429 \\
 \end{tabular}
 \end{table}
 
-$^{*}$The B-only submission used a fusion weight of 0.6 (proxy Recall@10 of 0.5955). Retuning it to 0.5 gave the 0.5965 shown in Table~\ref{tab:proxy}. A ranked higher under either setting. Adding C raised proxy validation Recall@10 from 0.6043 to 0.6133 but lowered public Recall@10 from 0.77188 to 0.77127. One possible reason is that the shorter proxy inputs resemble the subsets used to train C. The hub penalty improved the two-model average in both proxy groups, increasing the number of hits from 2,417 to 2,453. At the same depth its public score rose from 0.77188 to 0.77429.
+The B-only submission used a fusion weight of 0.6 (proxy Recall@10 of 0.5955). Retuning it to 0.5 gave the 0.5965 shown in Table~\ref{tab:proxy}. A ranked higher under either setting. Adding C raised proxy validation Recall@10 from 0.6043 to 0.6133 but lowered public Recall@10 from 0.77188 to 0.77127. One possible reason is that the shorter proxy inputs resemble the subsets used to train C. The hub penalty improved the two-model average in both proxy groups, increasing the number of hits from 2,417 to 2,453. At the same depth its public score rose from 0.77188 to 0.77429.
 
 %% ------------------------------------------------------------------
 \section{Case Study and Discussion}
