@@ -25,6 +25,10 @@ For each set of five reviews, we retrieved candidates from a catalog of 50,000 p
 \end{abstract}
 
 \maketitle
+% No running header (short title and author) on pages 2+; keep only the page number.
+\fancypagestyle{nohead}{\fancyhf{}\fancyfoot[C]{\footnotesize\thepage}%
+  \renewcommand{\headrulewidth}{0pt}\renewcommand{\footrulewidth}{0pt}}
+\pagestyle{nohead}
 
 %% ------------------------------------------------------------------
 \section{Introduction}
